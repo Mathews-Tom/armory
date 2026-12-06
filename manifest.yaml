@@ -1322,6 +1322,20 @@ packages:
     complements:
     - citation-audit
     - literature-review
+  - name: revkit
+    version: 1.0.0
+    description: 'Use when the developer explicitly requests Revkit operations: local runtime readiness, committed-change
+      planning or independent review, saved findings and dispositions, review-round comparison, or receipt export and verification.'
+    path: skills/revkit
+    source: https://github.com/Mathews-Tom/armory/blob/main/skills/revkit/SKILL.md
+    tags:
+    - revkit
+    - code-review
+    - review-evidence
+    - committed-changes
+    category: review
+    difficulty: intermediate
+    phase: review
   - name: ship-workflow
     version: 2.2.0
     description: 'Resumable shipping lifecycle: reconciles current Git and GitHub facts from any entry (dirty default or feature
