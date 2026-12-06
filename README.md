@@ -1,7 +1,7 @@
 # armory
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![packages: 158](https://img.shields.io/badge/packages-158-informational)](manifest.yaml)
+[![packages: 159](https://img.shields.io/badge/packages-159-informational)](manifest.yaml)
 [![evals: 100%](https://img.shields.io/badge/eval_coverage-100%25-success)](skills/)
 [![GitHub stars](https://img.shields.io/github/stars/Mathews-Tom/armory?style=social)](https://github.com/Mathews-Tom/armory/stargazers)
 [![catalog](https://img.shields.io/badge/catalog-browse_packages-58a6ff)](https://mathews-tom.github.io/armory/)
@@ -48,7 +48,7 @@ Both packages use the `3.0.0` contract; 2.x prompts still run. Missing release m
 
 ## Package Catalog
 
-158 package definitions across seven prompt/automation types and the optional native extension type. This is an unversioned rolling catalog; individual packages carry their own versions.
+159 package definitions across seven prompt/automation types and the optional native extension type. This is an unversioned rolling catalog; individual packages carry their own versions.
 
 ### Agents — Orchestrators
 
@@ -150,6 +150,7 @@ Use `--live --output /path/to/receipt.json` only when a model request is authori
 | [figure-rhetoric](skills/figure-rhetoric/)             | Figure and plot communication audit — evaluates whether visuals support the claims they are meant to carry                                      |
 | [figure-table-quality](skills/figure-table-quality/)   | Figure and table rendering audit — checks readability, label collisions, accessibility, formatting, and consistency                              |
 | [pr-review](skills/pr-review/)                         | Diff-based PR review across 5 dimensions — code quality, test coverage, silent failures, type design, comment quality with severity-ranked output   |
+| [revkit](skills/revkit/) | One operator-supervised Revkit entry point for local readiness, planning, authorized review, saved findings and dispositions, review rounds, and receipt verification |
 | [pre-landing-review](skills/pre-landing-review/)       | Gate-oriented safety audit with two-pass severity triage — CRITICAL (SQL, races, trust) blocks landing, INFORMATIONAL is advisory                   |
 | [plan-review](skills/plan-review/)                     | Pre-implementation plan audit stress-testing scope, assumptions, risks, and failure modes with product and engineering lenses                       |
 | [manuscript-review](skills/manuscript-review/)         | Pre-publication manuscript audit with 24 diagnostic dimensions, citation hygiene, and cross-element coherence                                       |
@@ -564,6 +565,8 @@ uv run scripts/generate_adapters.py --dry-run
 ```
 
 Output lands in `adapters/{platform}/` (gitignored — generated, not source).
+
+Generated skill adapters preserve package-root license and notice files in `.cursor/licenses/{name}/`, `skills/licenses/{name}/` for Codex, or the Gemini skill directory. Retain those files when redistributing adapted skills.
 
 ### Platform Mapping
 
