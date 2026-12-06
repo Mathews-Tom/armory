@@ -63,6 +63,30 @@ def test_invalid_definition_leaves_existing_generation_untouched(
     } == {"cursor/.cursor/rules/kept.mdc": "stale"}
 
 
+def test_skill_licenses_survive_all_adapter_distributions(
+    repo_with_archived_skill: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    package = repo_with_archived_skill / "skills" / "kept"
+    license_bytes = b"Original license terms\r\nSecond line\r\n"
+    notice_bytes = b"Original attribution notice\n"
+    (package / "LICENSE").write_bytes(license_bytes)
+    (package / "NOTICE.txt").write_bytes(notice_bytes)
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["generate_adapters.py", "--output-dir", str(out)])
+
+    assert main() == 0
+
+    for location in (
+        out / "cursor" / ".cursor" / "licenses" / "kept",
+        out / "codex" / "skills" / "licenses" / "kept",
+        out / "gemini" / ".gemini" / "skills" / "kept",
+    ):
+        assert (location / "LICENSE").read_bytes() == license_bytes
+        assert (location / "NOTICE.txt").read_bytes() == notice_bytes
+
+
 class TestStaleOutputPruning:
     def test_archived_skill_is_not_discovered(
         self, repo_with_archived_skill: Path
@@ -80,12 +104,16 @@ class TestStaleOutputPruning:
         out = tmp_path / "out"
         # Output left behind by a run from before the skill was archived.
         _write_stale(out / "cursor" / ".cursor" / "rules" / "retired.mdc")
+        _write_stale(out / "cursor" / ".cursor" / "licenses" / "retired" / "LICENSE")
+        _write_stale(out / "codex" / "skills" / "licenses" / "retired" / "LICENSE")
         _write_stale(out / "gemini" / ".gemini" / "skills" / "retired" / "SKILL.md")
         _write_stale(
             out / "gemini" / ".gemini" / "skills" / "retired" / "references" / "r.md"
         )
         # Files the generator does not own must survive.
         _write_stale(out / "cursor" / ".cursor" / "rules" / "notes.txt")
+        _write_stale(out / "cursor" / ".cursor" / "licenses" / "local" / "LICENSE")
+        _write_stale(out / "codex" / "skills" / "licenses" / "local" / "LICENSE")
         _write_stale(out / "cursor" / ".cursor" / "rules" / "local.mdc")
         _write_stale(out / "gemini" / ".gemini" / "skills" / "local" / "SKILL.md")
         _write_stale(out / "gemini" / ".gemini" / "settings.json")
@@ -98,8 +126,16 @@ class TestStaleOutputPruning:
         assert (out / "cursor" / ".cursor" / "rules" / "kept.mdc").is_file()
         assert (out / "gemini" / ".gemini" / "skills" / "kept" / "SKILL.md").is_file()
         assert not (out / "cursor" / ".cursor" / "rules" / "retired.mdc").exists()
+        assert not (out / "cursor" / ".cursor" / "licenses" / "retired").exists()
+        assert not (out / "codex" / "skills" / "licenses" / "retired").exists()
         assert not (out / "gemini" / ".gemini" / "skills" / "retired").exists()
         assert (out / "cursor" / ".cursor" / "rules" / "notes.txt").is_file()
+        assert (
+            out / "cursor" / ".cursor" / "licenses" / "local" / "LICENSE"
+        ).read_text() == "stale"
+        assert (
+            out / "codex" / "skills" / "licenses" / "local" / "LICENSE"
+        ).read_text() == "stale"
         assert (
             out / "cursor" / ".cursor" / "rules" / "local.mdc"
         ).read_text() == "stale"

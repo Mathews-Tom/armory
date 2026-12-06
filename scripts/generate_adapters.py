@@ -225,6 +225,27 @@ class AdapterGenerator(ABC):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
 
+    def _copy_skill_notices(self, pkg: PackageContent, dst: Path) -> None:
+        """Preserve root license and notice files when distributing skill text."""
+        for name in (
+            "LICENSE",
+            "LICENSE.txt",
+            "LICENSE.md",
+            "NOTICE",
+            "NOTICE.txt",
+            "NOTICE.md",
+        ):
+            source = pkg.path / name
+            if not source.is_file():
+                continue
+            target = dst / name
+            self._files_written.append(target)
+            if self.dry_run:
+                print(f"  [dry-run] {target}")
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+
     def _copy_dir(self, src: Path, dst: Path) -> None:
         """Copy directory tree (or log in dry-run mode)."""
         if self.dry_run:
@@ -296,6 +317,9 @@ class CursorAdapter(AdapterGenerator):
         for pkg in packages.get("skill", []):
             content = self._build_mdc(pkg, always_apply=False)
             self._write(rules_dir / f"{pkg.name}.mdc", content)
+            self._copy_skill_notices(
+                pkg, self.output_dir / ".cursor" / "licenses" / pkg.name
+            )
 
         # Agents → individual .mdc rules (alwaysApply: false)
         for pkg in packages.get("agent", []):
@@ -323,6 +347,7 @@ class CursorAdapter(AdapterGenerator):
 
     def prune_stale(self) -> None:
         self._prune_archived_skills(self.output_dir / ".cursor" / "rules", ".mdc")
+        self._prune_archived_skills(self.output_dir / ".cursor" / "licenses")
 
     def _build_mdc(self, pkg: PackageContent, *, always_apply: bool) -> str:
         """Build .mdc file content with YAML frontmatter + body."""
@@ -470,6 +495,9 @@ class CodexAdapter(AdapterGenerator):
                 skill_parts.append(f"## {_title_case(pkg.name)}\n")
                 skill_parts.append(pkg.body)
                 skill_parts.append("")
+                self._copy_skill_notices(
+                    pkg, self.output_dir / "skills" / "licenses" / pkg.name
+                )
             self._write(
                 self.output_dir / "skills" / "AGENTS.md", "\n".join(skill_parts)
             )
@@ -498,6 +526,9 @@ class CodexAdapter(AdapterGenerator):
             )
 
         self._write(self.output_dir / "AGENTS.md", root_content)
+
+    def prune_stale(self) -> None:
+        self._prune_archived_skills(self.output_dir / "skills" / "licenses")
 
     def validate(self) -> list[str]:
         errors: list[str] = []
@@ -613,6 +644,7 @@ class GeminiAdapter(AdapterGenerator):
         ).strip()
         content = f"---\n{fm_yaml}\n---\n\n{pkg.body}"
         self._write(skill_dir / "SKILL.md", content)
+        self._copy_skill_notices(pkg, skill_dir)
 
         # Copy references directory if present
         refs_src = pkg.path / "references"
