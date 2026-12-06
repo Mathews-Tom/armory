@@ -16,6 +16,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import re
 import shutil
 import sys
 from abc import ABC, abstractmethod
@@ -205,6 +208,15 @@ def extract_language_targets(fm: dict[str, Any]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def _is_notice_name(name: str) -> bool:
+    return (
+        re.fullmatch(
+            r"(?:LICEN[CS]E|NOTICE|COPYING)(?:[._-][^/\\]+)?", name, re.IGNORECASE
+        )
+        is not None
+    )
+
+
 class AdapterGenerator(ABC):
     """Base class for platform-specific adapters."""
 
@@ -226,25 +238,54 @@ class AdapterGenerator(ABC):
         path.write_text(content, encoding="utf-8")
 
     def _copy_skill_notices(self, pkg: PackageContent, dst: Path) -> None:
-        """Preserve root license and notice files when distributing skill text."""
-        for name in (
-            "LICENSE",
-            "LICENSE.txt",
-            "LICENSE.md",
-            "NOTICE",
-            "NOTICE.txt",
-            "NOTICE.md",
-        ):
-            source = pkg.path / name
-            if not source.is_file():
-                continue
-            target = dst / name
+        """Preserve root legal notices and reconcile only previously generated files."""
+        sources = sorted(
+            path
+            for path in pkg.path.iterdir()
+            if path.is_file() and _is_notice_name(path.name)
+        )
+        self._sync_skill_notices(dst, sources)
+
+    def _sync_skill_notices(self, dst: Path, sources: list[Path]) -> None:
+        inventory = dst / ".armory-notices.json"
+        previous = (
+            json.loads(inventory.read_text(encoding="utf-8"))
+            if inventory.is_file()
+            else {}
+        )
+        current: dict[str, str] = {}
+        for source in sources:
+            target = dst / source.name
+            data = source.read_bytes()
+            current[source.name] = hashlib.sha256(data).hexdigest()
             self._files_written.append(target)
             if self.dry_run:
                 print(f"  [dry-run] {target}")
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+
+        for name, digest in previous.items():
+            if not _is_notice_name(name) or name in current:
                 continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
+            stale = dst / name
+            if (
+                stale.is_file()
+                and not stale.is_symlink()
+                and hashlib.sha256(stale.read_bytes()).hexdigest() == digest
+            ):
+                self._remove(stale)
+
+        if current:
+            self._write(inventory, json.dumps(current, sort_keys=True) + "\n")
+        elif inventory.is_file():
+            self._remove(inventory)
+
+    def _prune_archived_skill_notices(self, directory: Path) -> None:
+        for definition in sorted((REPO_ROOT / "archive" / "skills").glob("*/SKILL.md")):
+            dst = directory / definition.parent.name
+            if dst / ".armory-notices.json" not in self._files_written:
+                self._sync_skill_notices(dst, [])
 
     def _copy_dir(self, src: Path, dst: Path) -> None:
         """Copy directory tree (or log in dry-run mode)."""
@@ -347,40 +388,41 @@ class CursorAdapter(AdapterGenerator):
 
     def prune_stale(self) -> None:
         self._prune_archived_skills(self.output_dir / ".cursor" / "rules", ".mdc")
-        self._prune_archived_skills(self.output_dir / ".cursor" / "licenses")
+        self._prune_archived_skill_notices(self.output_dir / ".cursor" / "licenses")
 
     def _build_mdc(self, pkg: PackageContent, *, always_apply: bool) -> str:
         """Build .mdc file content with YAML frontmatter + body."""
         description = truncate_description(pkg.frontmatter.get("description", ""))
         globs = language_to_globs(extract_language_targets(pkg.frontmatter))
 
-        # Build frontmatter
-        fm_parts: list[str] = [
-            "---",
-            f"description: {description}",
-        ]
+        frontmatter: dict[str, str | bool] = {"description": description}
         if globs:
-            fm_parts.append(f"globs: {', '.join(globs)}")
-        fm_parts.append(f"alwaysApply: {'true' if always_apply else 'false'}")
-        fm_parts.append("---")
+            frontmatter["globs"] = ", ".join(globs)
+        frontmatter["alwaysApply"] = always_apply
+        fm_yaml = yaml.safe_dump(frontmatter, sort_keys=False, width=120).strip()
 
         # Body: inline references for self-contained .mdc
         body = inline_references(pkg)
 
-        return "\n".join(fm_parts) + "\n\n" + body
+        return f"---\n{fm_yaml}\n---\n\n{body}"
 
     def validate(self) -> list[str]:
         errors: list[str] = []
         for path in self._files_written:
-            if not path.exists() or path.suffix != ".mdc":
+            if (
+                path.parent != self.output_dir / ".cursor" / "rules"
+                or not path.exists()
+                or path.suffix != ".mdc"
+            ):
                 continue
             content = path.read_text(encoding="utf-8")
-            if not content.startswith("---"):
-                errors.append(f"cursor: {path.name} missing YAML frontmatter")
+            try:
+                frontmatter = parse_frontmatter(content)
+            except FrontmatterError as exc:
+                errors.append(f"cursor: {path.name}: {exc}")
                 continue
-            # Check alwaysApply is present and boolean-valued
-            if "alwaysApply:" not in content:
-                errors.append(f"cursor: {path.name} missing alwaysApply field")
+            if not isinstance(frontmatter.get("alwaysApply"), bool):
+                errors.append(f"cursor: {path.name} has invalid alwaysApply field")
         return errors
 
 
@@ -528,7 +570,7 @@ class CodexAdapter(AdapterGenerator):
         self._write(self.output_dir / "AGENTS.md", root_content)
 
     def prune_stale(self) -> None:
-        self._prune_archived_skills(self.output_dir / "skills" / "licenses")
+        self._prune_archived_skill_notices(self.output_dir / "skills" / "licenses")
 
     def validate(self) -> list[str]:
         errors: list[str] = []

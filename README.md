@@ -567,6 +567,7 @@ uv run scripts/generate_adapters.py --dry-run
 Output lands in `adapters/{platform}/` (gitignored — generated, not source).
 
 Generated skill adapters preserve package-root license and notice files in `.cursor/licenses/{name}/`, `skills/licenses/{name}/` for Codex, or the Gemini skill directory. Retain those files when redistributing adapted skills.
+The `.armory-notices.json` inventory records generated notice names and digests so regeneration removes superseded files without deleting unrelated local files.
 
 ### Platform Mapping
 

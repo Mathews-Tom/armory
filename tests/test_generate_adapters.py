@@ -9,6 +9,7 @@ import pytest
 
 import scripts.generate_adapters as generate_adapters
 import scripts.package_types as package_types
+from scripts.frontmatter import parse_frontmatter
 from scripts.generate_adapters import (
     CodexAdapter,
     GeminiAdapter,
@@ -71,20 +72,75 @@ def test_skill_licenses_survive_all_adapter_distributions(
     package = repo_with_archived_skill / "skills" / "kept"
     license_bytes = b"Original license terms\r\nSecond line\r\n"
     notice_bytes = b"Original attribution notice\n"
-    (package / "LICENSE").write_bytes(license_bytes)
+    (package / "LICENSE-MIT").write_bytes(license_bytes)
     (package / "NOTICE.txt").write_bytes(notice_bytes)
     out = tmp_path / "out"
     monkeypatch.setattr(sys, "argv", ["generate_adapters.py", "--output-dir", str(out)])
 
     assert main() == 0
 
-    for location in (
+    locations = (
         out / "cursor" / ".cursor" / "licenses" / "kept",
         out / "codex" / "skills" / "licenses" / "kept",
         out / "gemini" / ".gemini" / "skills" / "kept",
-    ):
-        assert (location / "LICENSE").read_bytes() == license_bytes
+    )
+    for location in locations:
+        assert (location / "LICENSE-MIT").read_bytes() == license_bytes
         assert (location / "NOTICE.txt").read_bytes() == notice_bytes
+        (location / "LICENSE-local").write_text("local")
+        (location / "NOTICE.txt").write_text("locally edited")
+
+    (package / "LICENSE-MIT").rename(package / "LICENSE.md")
+    (package / "NOTICE.txt").unlink()
+    assert main() == 0
+    for location in locations:
+        assert not (location / "LICENSE-MIT").exists()
+        assert (location / "LICENSE.md").read_bytes() == license_bytes
+        assert (location / "LICENSE-local").read_text() == "local"
+        assert (location / "NOTICE.txt").read_text() == "locally edited"
+
+
+def test_cursor_serializes_description_and_globs_as_yaml(
+    repo_with_archived_skill: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    definition = repo_with_archived_skill / "skills" / "kept" / "SKILL.md"
+    description = "Use when requesting operations: review and verification."
+    definition.write_text(
+        f'---\nname: kept\ndescription: "{description}"\n'
+        "metadata:\n  language_targets: [python]\n---\n# Test\n"
+    )
+    out = tmp_path / "out"
+    monkeypatch.setattr(
+        sys, "argv", ["generate_adapters.py", "--output-dir", str(out), "--validate"]
+    )
+    assert main() == 0
+    assert parse_frontmatter(
+        (out / "cursor" / ".cursor" / "rules" / "kept.mdc").read_text()
+    ) == {
+        "description": description,
+        "globs": "**/*.py",
+        "alwaysApply": False,
+    }
+
+
+def test_active_skill_with_archived_namesake_keeps_its_notices(
+    repo_with_archived_skill: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_skill(repo_with_archived_skill / "skills", "retired")
+    (repo_with_archived_skill / "skills" / "retired" / "LICENSE").write_text("current")
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["generate_adapters.py", "--output-dir", str(out)])
+    assert main() == 0
+    for location in (
+        out / "cursor" / ".cursor" / "licenses" / "retired",
+        out / "codex" / "skills" / "licenses" / "retired",
+        out / "gemini" / ".gemini" / "skills" / "retired",
+    ):
+        assert (location / "LICENSE").read_text() == "current"
 
 
 class TestStaleOutputPruning:
@@ -102,10 +158,22 @@ class TestStaleOutputPruning:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         out = tmp_path / "out"
-        # Output left behind by a run from before the skill was archived.
-        _write_stale(out / "cursor" / ".cursor" / "rules" / "retired.mdc")
-        _write_stale(out / "cursor" / ".cursor" / "licenses" / "retired" / "LICENSE")
-        _write_stale(out / "codex" / "skills" / "licenses" / "retired" / "LICENSE")
+        # Generate actual owned notices before moving the skill into the archive.
+        archived = repo_with_archived_skill / "archive" / "skills" / "retired"
+        active = repo_with_archived_skill / "skills" / "retired"
+        archived.rename(active)
+        (active / "LICENSE").write_text("original")
+        monkeypatch.setattr(
+            sys, "argv", ["generate_adapters.py", "--output-dir", str(out)]
+        )
+        assert main() == 0
+        active.rename(archived)
+        for directory in (
+            out / "cursor" / ".cursor" / "licenses" / "retired",
+            out / "codex" / "skills" / "licenses" / "retired",
+        ):
+            (directory / "notes.txt").write_text("local")
+            (directory / "LICENSE-local").write_text("local license")
         _write_stale(out / "gemini" / ".gemini" / "skills" / "retired" / "SKILL.md")
         _write_stale(
             out / "gemini" / ".gemini" / "skills" / "retired" / "references" / "r.md"
@@ -126,8 +194,13 @@ class TestStaleOutputPruning:
         assert (out / "cursor" / ".cursor" / "rules" / "kept.mdc").is_file()
         assert (out / "gemini" / ".gemini" / "skills" / "kept" / "SKILL.md").is_file()
         assert not (out / "cursor" / ".cursor" / "rules" / "retired.mdc").exists()
-        assert not (out / "cursor" / ".cursor" / "licenses" / "retired").exists()
-        assert not (out / "codex" / "skills" / "licenses" / "retired").exists()
+        for directory in (
+            out / "cursor" / ".cursor" / "licenses" / "retired",
+            out / "codex" / "skills" / "licenses" / "retired",
+        ):
+            assert not (directory / "LICENSE").exists()
+            assert (directory / "notes.txt").read_text() == "local"
+            assert (directory / "LICENSE-local").read_text() == "local license"
         assert not (out / "gemini" / ".gemini" / "skills" / "retired").exists()
         assert (out / "cursor" / ".cursor" / "rules" / "notes.txt").is_file()
         assert (
