@@ -37,10 +37,16 @@ Tools, libraries, and projects that armory packages wrap, depend on, or were ins
 | **draw.io** (jgraph)                     | [jgraph/drawio](https://github.com/jgraph/drawio)                                                             | Apache-2.0                | `architecture-diagram` (icon geometry, fetched at runtime — see Vendoring Records) |
 | **Playwright** (Microsoft)               | [microsoft/playwright](https://github.com/microsoft/playwright)                                               | Apache-2.0                | `qa-systematic`                      |
 | **Marp** (marp-team)                     | [marp-team/marpit](https://github.com/marp-team/marpit) · [marp-team/marp-core](https://github.com/marp-team/marp-core) · [marp-team/marp-cli](https://github.com/marp-team/marp-cli) | MIT                       | `marp-slides`                        |
+| **Revkit** | [Mathews-Tom/revkit](https://github.com/Mathews-Tom/revkit) | Apache-2.0 | `revkit` |
 
 ## Vendoring Records
 
 Records of upstream content that was copied or adapted directly into armory skills, with pinned commits and re-sync policies. Each record documents exactly what was taken, what was reimplemented from paper descriptions, and what was skipped.
+
+### Revkit — used by `revkit`
+
+The skill is a synchronized distribution of [Revkit's canonical workflow](https://github.com/Mathews-Tom/revkit/blob/1e4bf6a17bc1385fc5318f4c4bbbb700a374f429/skills/revkit/SKILL.md), pinned at `1e4bf6a17bc1385fc5318f4c4bbbb700a374f429`. Armory adds packaging metadata and evals without changing the workflow. The upstream Apache-2.0 license is preserved in the [package license](skills/revkit/LICENSE); the [provenance record](skills/revkit/references/upstream/provenance.md) documents the pin, hashes and manual resync policy.
+
 
 ### Code2Video — used by `animate`
 
