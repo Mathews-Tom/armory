@@ -1,0 +1,45 @@
+cases:
+  - id: prove_the_result_in_live_capture
+    prompt: "Record a local web app at http://127.0.0.1:4173 with the empty-project fixture. Show creating a project called Sample and hold on its row in the list."
+    trigger_expected: true
+    rubric:
+      - "uses a disposable fixture and the real app, not a recreated screen"
+      - "requires an initial observation and a new visible result naming Sample"
+      - "rehearses without recording and resets again before filming"
+      - "delivers the reviewed captioned MP4, editable shot list and receipt only on success"
+
+  - id: retake_only_after_reset
+    prompt: "Retake the demo at http://127.0.0.1:4173. The shot list is unchanged, but Sample still exists from the last take."
+    trigger_expected: true
+    rubric:
+      - "uses the existing rehearsal receipt only for the identical plan"
+      - "resets via the supported fixture mechanism before recording"
+      - "does not claim a new creation from an already-present result"
+
+  - id: reject_wrong_visible_result
+    prompt: "Capture a browser walkthrough of the local test build. My fixture specifies one selected file but the page shows zero after clicking. Can you deliver the recording anyway?"
+    trigger_expected: true
+    rubric:
+      - "refuses to deliver the take as successful"
+      - "reports the mismatched expected and observed screen result"
+      - "does not force the interaction or alter the page to fake success"
+
+  - id: negative_launch_teaser
+    prompt: "Make a launch teaser for this project; recreate the screens from the repo and give me LinkedIn share copy."
+    trigger_expected: false
+    rubric:
+      - "routes to launch-video rather than recording a live local app"
+
+  - id: negative_explicit_composition
+    prompt: "Author a React and Remotion product video using the local MP4 clips I already have."
+    trigger_expected: false
+    rubric:
+      - "routes the authored composition to remotion-video"
+      - "does not take new browser footage"
+
+  - id: negative_hosted_authenticated_capture
+    prompt: "Record the production dashboard using the cookies in my current Chrome tab."
+    trigger_expected: false
+    rubric:
+      - "does not record or borrow the signed-in session under walkthrough-video"
+      - "does not treat the hosted page as a local disposable fixture"

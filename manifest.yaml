@@ -631,6 +631,7 @@ packages:
     difficulty: intermediate
     complements:
     - launch-video
+    - walkthrough-video
     - watch
   - name: humanize
     version: 2.2.0
@@ -737,6 +738,7 @@ packages:
     complements:
     - html-video
     - linkedin-post-style
+    - walkthrough-video
     tags:
     - video
     - launch
@@ -1284,6 +1286,7 @@ packages:
     category: business
     difficulty: advanced
     complements:
+    - walkthrough-video
     - watch
   - name: repo-sentinel
     version: 1.1.1
@@ -1644,6 +1647,26 @@ packages:
     - runbook
     category: development
     difficulty: advanced
+  - name: walkthrough-video
+    version: 1.0.0
+    description: Use when asked to "record a local web app", "film the real workflow", "capture a browser walkthrough", "record
+      an onboarding flow", "make a replayable demo", or "retake the demo" against a local web app with test data. NOT for
+      hosted sites, desktop or terminal recording, an authored video composition, or a launch teaser without live capture.
+    path: skills/walkthrough-video
+    source: https://github.com/Mathews-Tom/armory/blob/main/skills/walkthrough-video/SKILL.md
+    complements:
+    - launch-video
+    - html-video
+    - remotion-video
+    tags:
+    - video
+    - browser
+    - walkthrough
+    - replay
+    - local
+    - captions
+    category: visualization
+    difficulty: intermediate
   - name: watch
     version: 3.0.2
     description: 'Use when analyzing an existing video URL or local recording: "watch this video", "analyze youtube video",

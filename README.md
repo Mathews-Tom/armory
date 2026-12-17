@@ -1,7 +1,7 @@
 # armory
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![packages: 159](https://img.shields.io/badge/packages-159-informational)](manifest.yaml)
+[![packages: 161](https://img.shields.io/badge/packages-161-informational)](manifest.yaml)
 [![evals: 100%](https://img.shields.io/badge/eval_coverage-100%25-success)](skills/)
 [![GitHub stars](https://img.shields.io/github/stars/Mathews-Tom/armory?style=social)](https://github.com/Mathews-Tom/armory/stargazers)
 [![catalog](https://img.shields.io/badge/catalog-browse_packages-58a6ff)](https://mathews-tom.github.io/armory/)
@@ -48,7 +48,7 @@ Both packages use the `3.0.0` contract; 2.x prompts still run. Missing release m
 
 ## Package Catalog
 
-159 package definitions across seven prompt/automation types and the optional native extension type. This is an unversioned rolling catalog; individual packages carry their own versions.
+161 package definitions across seven prompt/automation types and the optional native extension type. This is an unversioned rolling catalog; individual packages carry their own versions.
 
 ### Agents — Orchestrators
 
@@ -173,6 +173,7 @@ Use `--live --output /path/to/receipt.json` only when a model request is authori
 | [animate](skills/animate/)                                         | Manim explainers with deterministic JSON/TOML templates, editable Python scenes, MP4/WebM/GIF output, audio overlay, local verification and frame-review receipts |
 | [html-video](skills/html-video/)                                     | Video authored as HTML and CSS and rendered to MP4 with a pinned, project-local Hyperframes CLI — bundled templates, offline authoring and verification, user-supplied fonts |
 | [launch-video](skills/launch-video/)                                 | Launch video of the current project — storyboard, tone presets, real UI in HTML/CSS rendered via html-video, poster baked into frame 0, share copy with enforced CC BY credits |
+| [walkthrough-video](skills/walkthrough-video/)                       | Record real local-web workflows from a replayable shot list — visible result checks, captions, raw take and evidence receipt |
 | [remotion-video](skills/remotion-video/)                             | Production motion graphics using Remotion (React) — branded content, data-driven video, audio sync, TailwindCSS      |
 | [html-presentation](skills/html-presentation/)                       | Convert documents and outlines into self-contained HTML slide presentations                                          |
 | [marp-slides](skills/marp-slides/)                                   | Author MARP Markdown slide decks exportable to PDF, PPTX, and HTML via marp-cli                                     |
