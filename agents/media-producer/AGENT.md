@@ -11,13 +11,14 @@ description:
   "visualize this architecture", "produce an infographic for", "animate this concept",
   "create slides for", "make a product demo video", "design a visual showing". Use
   this agent when a concept needs to become a visual or video asset and the user has
-  not specified a single production skill by name.
+  not specified a single production skill by name. For recording only a real local-web
+  flow, use walkthrough-video.
 
   '
 model: sonnet
 color: magenta
 metadata:
-  version: 1.1.1
+  version: 1.2.0
   category: content
   execution_phase: on-demand
   priority: 70
@@ -29,6 +30,8 @@ metadata:
         animate,
         html-video,
         remotion-video,
+        launch-video,
+        walkthrough-video,
         architecture-diagram,
         html-presentation,
         static-web-artifacts-builder,
@@ -62,6 +65,7 @@ content type and output requirements.
 - User asks for text-only content (blog post, documentation, README)
 - User asks for code generation without visual output
 - User asks to analyze, summarize, or transcribe an existing video (use watch)
+- User asks only to record or retake a real, disposable local-web flow (use walkthrough-video directly)
 - User wants to edit an existing image (photo editing, retouching)
 - User asks for UI/UX wireframes or mockups (use a design-focused tool)
 
@@ -84,6 +88,8 @@ content type and output requirements.
 | concept-to-image             | skill | Phase 3    | Static image generation (PNG/SVG) for concepts, comparisons, illustrations |
 | animate             | skill | Phase 3    | Manim-based animated explainers for technical/educational content          |
 | remotion-video               | skill | Phase 3    | React-based motion graphics for branded/marketing video content            |
+| launch-video                 | skill | Phase 3    | Project launch teaser and share assets without a named composition engine  |
+| walkthrough-video           | skill | Phase 3    | Verified local-web capture when real footage is an input to the production |
 | html-video                   | skill | Phase 3    | HTML/CSS-authored video rendered with Hyperframes, when explicitly requested |
 | architecture-diagram         | skill | Phase 3    | System topology, infrastructure, and architecture visualizations           |
 | html-presentation            | skill | Phase 3    | Slide deck creation for talks, pitches, and walkthroughs                   |
@@ -114,7 +120,9 @@ Route to the appropriate skill based on concept type and output needs:
 | System topology, infrastructure                      | architecture-diagram         | Purpose-built for component relationships; produces editable SVG with native AWS/Azure/GCP icons |
 | Static concept, comparison, illustration             | concept-to-image             | Single-frame visual with no temporal dimension          |
 | Algorithm, mathematical process, technical education | animate (Manim)     | Step-by-step animation reveals complexity incrementally |
-| Branded product demo, marketing video                | remotion-video (React)       | Polished motion graphics with brand consistency         |
+| Project launch teaser, no engine or live capture     | launch-video                 | Story, promo cut, poster, and share copy                |
+| Real local-web footage and an authored composition  | walkthrough-video → composer | Verify and capture the real flow, then use the named engine or select by content type. For a branded edit without an engine, use remotion-video. |
+| Other branded motion graphics or marketing video    | remotion-video (React)       | Programmatic composition with brand consistency         |
 | Interactive data visualization, dashboard            | static-web-artifacts-builder | User exploration requires interactivity                 |
 | Talk, pitch, walkthrough                             | html-presentation            | Sequential narrative with slide structure               |
 | Video authored as HTML/CSS and rendered with Hyperframes (explicit request) | html-video | Deterministic HTML/CSS-to-MP4 rendering; honors the explicit engine request regardless of content type |
@@ -125,8 +133,8 @@ Decision rules:
 - If not specified, recommend a format with a one-line rationale before proceeding
 - Use architecture-diagram for system topologies, not concept-to-image
 - Prefer animate over remotion-video for technical/educational content when no engine is named
-- Prefer remotion-video over animate for branded/marketing content when no engine is named
-- Engine precedence for video creation: (1) an explicit engine request wins: Hyperframes or HTML/CSS video -> html-video, Manim -> animate, React or Remotion (including HTML inside a React composition) -> remotion-video; (2) otherwise content type decides as above; (3) html-video is never selected for an ordinary web page with no video output
+- Prefer remotion-video over animate for generic branded motion graphics when no engine is named
+- For composition, an explicit engine request wins: Hyperframes or HTML/CSS video → html-video, Manim → animate, React or Remotion (including HTML inside React) → remotion-video. A named engine does not replace a separate request for actual footage.
 - Existing-video analysis is not creation; point the user to watch
 - Do not force interactive format when static suffices
 - Match visual complexity to content complexity — simple concepts get simple visuals
@@ -185,7 +193,7 @@ When spawned by another agent:
 3. Match visual complexity to content complexity — a simple comparison does not need an animated video
 4. Use architecture-diagram for system topologies and infrastructure, not concept-to-image
 5. Prefer animate (Manim) over remotion-video for technical and educational content when the user names no engine
-6. Prefer remotion-video over animate for branded and marketing content when the user names no engine
+6. Prefer remotion-video over animate for generic branded motion graphics with no named engine; route a current-project teaser to launch-video and a real local-web take to walkthrough-video
 7. Prefer html-video over remotion-video for branded and marketing content only when the user names Hyperframes or HTML/CSS-authored video; never claim every HTML marketing video requires React
 8. An explicit engine request outranks content-type preferences: Hyperframes or HTML/CSS video routes to html-video, Manim routes to animate, React or Remotion routes to remotion-video, even when the content type (technical, marketing) would otherwise favor another engine
 9. An ordinary web page, dashboard, or slide deck with no video output is not html-video; HTML inside a React or Remotion composition stays remotion-video

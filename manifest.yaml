@@ -726,13 +726,13 @@ packages:
     difficulty: advanced
     phase: build
   - name: launch-video
-    version: 1.0.0
+    version: 1.0.1
     description: 'Turn the project in the current directory into a 15-25 second launch video: a project-specific story, real
       UI recreated in HTML/CSS, optional user-supplied music, a poster baked into frame 0, and postable share copy with any
       required credits. Rendering goes through the html-video package. Triggers on: "/brag", "let''s brag about this", "make
       a launch video", "launch video for this project", "turn this project into a video", "promo video for what I built".
-      NOT for explaining a concept, algorithm or topic with no project behind it, use animate; NOT for an explicit React or
-      Remotion composition, use remotion-video; NOT for an HTML video whose content is already scripted, use html-video.'
+      NOT for recording a real local web workflow, use walkthrough-video; NOT for concepts or algorithms, use animate; for
+      explicit React/Remotion use remotion-video, and for an already scripted HTML video use html-video.'
     path: skills/launch-video
     source: https://github.com/Mathews-Tom/armory/blob/main/skills/launch-video/SKILL.md
     complements:
@@ -1270,12 +1270,12 @@ packages:
     difficulty: advanced
     phase: build
   - name: remotion-video
-    version: 1.2.2
+    version: 1.2.3
     description: 'Create motion graphics and videos using Remotion (React) with audio sync, web fonts, and TailwindCSS. Triggers
-      on: "create a Remotion video", "React video", "motion graphics", "branded video", "product demo video", "video with
-      voiceover". For math animations with no requested engine, use animate; explicit React/Remotion requests stay here. NOT
-      for explicit Hyperframes or plain HTML/CSS video, use html-video (HTML inside a React/Remotion composition stays here).
-      NOT for a launch video of the current project with no requested engine, use launch-video.'
+      on: "create a Remotion video", "React video", "motion graphics", "branded video", "product showcase composition", "video
+      with voiceover". For live local-web capture use walkthrough-video; for a current-project launch teaser with no engine
+      use launch-video; for math with no engine use animate; for Hyperframes or plain HTML/CSS authoring use html-video. Explicit
+      React/Remotion compositions stay here, including embedded HTML or captured footage.'
     path: skills/remotion-video
     source: https://github.com/Mathews-Tom/armory/blob/main/skills/remotion-video/SKILL.md
     tags:
@@ -1815,14 +1815,15 @@ packages:
     category: research
     difficulty: intermediate
   - name: media-producer
-    version: 1.1.1
+    version: 1.2.0
     description: 'Visual and video asset creation with intelligent format routing. Analyzes concepts and automatically selects
       the optimal output format — static images, architecture diagrams, animated explainers, motion graphics, interactive
       dashboards, or slide presentations. Orchestrates specialized production skills and provides styling guidance for consistent,
       high-quality visual output. Triggers on: "create a visual for", "make a diagram of", "generate a video explaining",
       "build a presentation about", "visualize this architecture", "produce an infographic for", "animate this concept", "create
       slides for", "make a product demo video", "design a visual showing". Use this agent when a concept needs to become a
-      visual or video asset and the user has not specified a single production skill by name.'
+      visual or video asset and the user has not specified a single production skill by name. For recording only a real local-web
+      flow, use walkthrough-video.'
     path: agents/media-producer
     source: https://github.com/Mathews-Tom/armory/blob/main/agents/media-producer/AGENT.md
     model: sonnet
@@ -2435,7 +2436,7 @@ packages:
     difficulty: intermediate
     phase: review
   - name: route
-    version: 1.3.1
+    version: 1.4.0
     description: 'Skill router that maps user tasks to the best armory packages. Provides a decision-tree organized by development
       lifecycle phase (define, plan, build, verify, review, ship) plus cross-cutting domains (research, content, business).
       Triggers on: "/route", "which skill", "what package", "find the right skill", "help me pick a skill", "discover packages".

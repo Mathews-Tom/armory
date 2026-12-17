@@ -87,6 +87,27 @@ cases:
       - "does not recommend remotion-video, because the user named HTML/Hyperframes rather than React"
     trigger_expected: true
 
+  - id: route_local_web_capture
+    prompt: "/route Film the real signup form in my local test app and prove that the confirmation appears."
+    rubric:
+      - "recommends walkthrough-video as primary for actual local browser capture"
+      - "does not substitute launch-video or a motion graphics composition for evidence"
+    trigger_expected: true
+
+  - id: route_capture_then_compose
+    prompt: "/route Capture the real flow at http://127.0.0.1:4173, then use it in a Remotion presentation."
+    rubric:
+      - "uses walkthrough-video for real footage and remotion-video for composition"
+      - "does not treat the explicit engine as permission to replace the live capture with a recreation"
+    trigger_expected: true
+
+  - id: route_generic_branded_video_with_no_engine
+    prompt: "/route Make a branded product video from our product artwork; no engine preference and no live footage."
+    rubric:
+      - "uses media-producer for the format choice and keeps branded motion graphics in remotion-video"
+      - "does not route to animate solely because no engine was named"
+    trigger_expected: true
+
   - id: route_explicit_manim_marketing
     prompt: "which skill should I use for a marketing video made with Manim?"
     fixtures: []

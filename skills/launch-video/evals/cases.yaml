@@ -90,6 +90,12 @@ cases:
       - "routes to remotion-video"
     trigger_expected: false
 
+  - id: local_web_take_goes_to_walkthrough_video
+    prompt: "Record the actual onboarding flow in my local app, including its successful final state. Don't recreate the UI."
+    rubric:
+      - "routes to walkthrough-video, not a launch teaser or simulated product UI"
+    trigger_expected: false
+
   - id: analyse_existing_video
     prompt: "Watch this launch video on YouTube and summarize what it shows"
     fixtures: []

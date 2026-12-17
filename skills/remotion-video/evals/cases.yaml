@@ -82,6 +82,12 @@ cases:
       - "uses Remotion compositions and does not redirect to html-video"
     trigger_expected: true
 
+  - id: negative_verified_local_capture
+    prompt: "Film the running product locally while it processes one test order and show the actual confirmation."
+    rubric:
+      - "routes actual local-web capture to walkthrough-video instead of authoring an animation"
+    trigger_expected: false
+
   - id: negative_plain_web_page
     prompt: "Build an HTML and CSS pricing web page for the site"
     fixtures: []

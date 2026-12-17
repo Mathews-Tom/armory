@@ -1,5 +1,9 @@
 # Changelog — Route
 
+## 1.4.0
+
+- Route live local-web footage to `walkthrough-video`, project teasers to `launch-video`, and explicitly authored compositions to their named engines.
+
 ## 1.3.1
 
 - Route standalone throwaway prototypes to `prototype`; keep prototypes used as evidence for a decision on `decision-map`, which now delegates the artifact to `prototype`.

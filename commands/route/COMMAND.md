@@ -9,7 +9,7 @@ description: >-
   "help me pick a skill", "discover packages". Use this command when unsure
   which armory skill, agent, or command to use for a task.
 metadata:
-  version: 1.3.1
+  version: 1.4.0
   category: operations
   tags: [discovery, routing, meta, navigation]
   difficulty: beginner
@@ -152,10 +152,13 @@ Shipping routes keep the authority the user asked for. `ship-workflow` is the si
 | Slide presentation (HTML) | `html-presentation` skill | — |
 | Architecture diagram | `architecture-diagram` skill | `architecture-reviewer` |
 | Generate image from concept | `concept-to-image` skill | — |
-| Generate video from concept (Manim, or no engine named) | `animate` skill | `remotion-video` |
+| Animate a technical concept or algorithm (Manim or no engine named) | `animate` skill | — |
 | Video authored as HTML/CSS and rendered with Hyperframes | `html-video` skill | — |
 | Programmatic video (React / Remotion, including HTML inside a React composition) | `remotion-video` skill | — |
-| Engine precedence for video creation | An explicit engine wins: Hyperframes → `html-video`, Manim → `animate`, React/Remotion → `remotion-video`; otherwise `media-producer` agent picks by content type | — |
+| Record or retake a real workflow in a local web app using disposable data | `walkthrough-video` skill | — |
+| Launch teaser for the current project without a specified engine or live capture | `launch-video` skill | — |
+| Engine precedence for video composition | Hyperframes → `html-video`, Manim → `animate`, React/Remotion → `remotion-video`; no named engine → `media-producer` selects by content type when no narrower route applies | — |
+| Real local-web footage plus an authored video | `walkthrough-video` for capture; use the named engine for composition or `media-producer` for format selection | — |
 | Plain web page or dashboard with no video output | `static-web-artifacts-builder` skill (not `html-video`) | — |
 | Analyze an existing video (not create one) | `watch` skill | — |
 | Build static website | `static-web-artifacts-builder` skill | — |

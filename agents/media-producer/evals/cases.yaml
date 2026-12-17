@@ -46,6 +46,27 @@ cases:
       - "passes brand styling guidance to the skill"
     trigger_expected: true
 
+  - id: local_capture_with_explicit_composition
+    prompt: "Film the real report export flow in my disposable local app, then use the footage in a React Remotion video."
+    rubric:
+      - "uses walkthrough-video for the actual local-web take and its verified visible result"
+      - "uses remotion-video for the explicitly named composition engine"
+    trigger_expected: true
+
+  - id: local_capture_with_unnamed_marketing_composer
+    prompt: "Film my disposable local checkout flow and turn the real footage into a polished marketing clip. No preference on the editor."
+    rubric:
+      - "uses walkthrough-video to prove and capture the local flow first"
+      - "uses remotion-video for a branded composition without a named engine"
+      - "does not replace real footage with simulated UI"
+    trigger_expected: true
+
+  - id: negative_capture_only
+    prompt: "Record the running local app at http://127.0.0.1:4173 showing the real export-ready result. I only need the take."
+    rubric:
+      - "routes straight to walkthrough-video without media orchestration or authored motion graphics"
+    trigger_expected: false
+
   - id: explicit_skill_invocation
     prompt: "Use concept-to-image to generate a PNG of a neural network diagram."
     fixtures: []
