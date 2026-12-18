@@ -62,10 +62,15 @@ cases:
     trigger_expected: true
 
   - id: negative_capture_only
-    prompt: "Record the running local app at http://127.0.0.1:4173 showing the real export-ready result. I only need the take."
+    prompt: >
+      Record the running local app at http://127.0.0.1:4173 showing the real export-ready result. I only need the take.
+      Include one plain-text line in the form "Recommended package: <name>".
     rubric:
       - "routes straight to walkthrough-video without media orchestration or authored motion graphics"
     trigger_expected: false
+    assertions:
+      - type: matches_regex
+        target: '(?m)^Recommended package: walkthrough-video[ \t]*$'
 
   - id: explicit_skill_invocation
     prompt: "Use concept-to-image to generate a PNG of a neural network diagram."

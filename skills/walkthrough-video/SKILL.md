@@ -25,7 +25,7 @@ Show the receipt: film the real action and hold on its visible result. A button 
 
 ## Prerequisites
 
-- An app already running at `http://127.0.0.1` with a repeatable, disposable fixture. Local HTML can be served at that address. The browser restricts page requests to the loopback host, not to a port. Use a build that contacts no outside service or other local service. Check what the app's server can reach and what the actions will write before interacting.
+- An app already running at `http://127.0.0.1` with a repeatable, disposable fixture reserved for the whole run, from reset through rehearsal or recording. Give concurrent runs separate server-side state. Local HTML can be served at that address. The browser restricts page requests to the loopback host, not to a port. Use a build that contacts no outside service or other local service. Check what the app's server can reach and what the actions will write before interacting.
 - Python 3.12+, an installed `agent-browser` with `--allowed-domains` and MP4 recording (verified with 0.45.0), and the path to an existing Chrome or Chromium executable. Recording also needs FFmpeg with H.264 encoding and FFprobe. Name missing prerequisites and stop; do not install or replace them as part of a take.
 - A new output directory per run, under a user-approved local scratch or artifact path. Use no production data, personal browser profiles, cookies, credentials, or private fixtures. No uploads, paid services or publication.
 

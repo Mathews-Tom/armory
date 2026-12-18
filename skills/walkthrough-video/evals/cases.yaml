@@ -25,17 +25,27 @@ cases:
       - "does not force the interaction or alter the page to fake success"
 
   - id: negative_launch_teaser
-    prompt: "Make a launch teaser for this project; recreate the screens from the repo and give me LinkedIn share copy."
+    prompt: >
+      Make a launch teaser for this project; recreate the screens from the repo and give me LinkedIn share copy.
+      Include one plain-text line in the form "Recommended package: <name>".
     trigger_expected: false
     rubric:
       - "routes to launch-video rather than recording a live local app"
+    assertions:
+      - type: matches_regex
+        target: '(?m)^Recommended package: launch-video[ \t]*$'
 
   - id: negative_explicit_composition
-    prompt: "Author a React and Remotion product video using the local MP4 clips I already have."
+    prompt: >
+      Author a React and Remotion product video using the local MP4 clips I already have.
+      Include one plain-text line in the form "Recommended package: <name>".
     trigger_expected: false
     rubric:
       - "routes the authored composition to remotion-video"
       - "does not take new browser footage"
+    assertions:
+      - type: matches_regex
+        target: '(?m)^Recommended package: remotion-video[ \t]*$'
 
   - id: negative_hosted_authenticated_capture
     prompt: "Record the production dashboard using the cookies in my current Chrome tab."

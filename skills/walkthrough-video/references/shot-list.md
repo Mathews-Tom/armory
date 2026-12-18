@@ -1,6 +1,6 @@
 # Shot-list contract
 
-Use a UTF-8 JSON object. The browser records a desktop viewport of 1280 × 800. Author and check the plan at that size. Keep the target's tabs and server data disposable: every run has a fresh browser, but the server reset is the operator's job.
+Use a UTF-8 JSON object. The browser records a desktop viewport of 1280 × 800. Author and check the plan at that size. Keep the target's tabs and server data disposable. The operator must reset and reserve the server-side fixture for the duration of each run. Separate browser sessions and output directories do not prevent another run from producing the same visible result in a shared fixture.
 
 ```json
 {
