@@ -1,8 +1,8 @@
 ---
 name: remotion-video
-description: 'Create motion graphics and videos using Remotion (React) with audio sync, web fonts, and TailwindCSS. Triggers on: "create a Remotion video", "React video", "motion graphics", "branded video", "product demo video", "video with voiceover". For math animations with no requested engine, use animate; explicit React/Remotion requests stay here. NOT for explicit Hyperframes or plain HTML/CSS video, use html-video (HTML inside a React/Remotion composition stays here). NOT for a launch video of the current project with no requested engine, use launch-video.'
+description: 'Create motion graphics and videos using Remotion (React) with audio sync, web fonts, and TailwindCSS. Triggers on: "create a Remotion video", "React video", "motion graphics", "branded video", "product showcase composition", "video with voiceover". For live local-web capture use walkthrough-video; for a current-project launch teaser with no engine use launch-video; for math with no engine use animate; for Hyperframes or plain HTML/CSS authoring use html-video. Explicit React/Remotion compositions stay here, including embedded HTML or captured footage.'
 metadata:
-  version: 1.2.2
+  version: 1.2.3
   category: business
   tags: [video, react, remotion, motion-graphics]
   difficulty: advanced
@@ -224,6 +224,8 @@ bash scripts/render.sh --composition MyComposition --quality final --format mp4
 - **Type everything**: All composition props have TypeScript types enforced via `z.infer<typeof schema>` (Zod) or explicit interfaces.
 
 ## Cross-Reference
+
+For **recording a real local web workflow**, use `walkthrough-video` for the capture. Keep Remotion for the composition when the user explicitly asks to edit that footage in React.
 
 For **mathematical animations** or **algorithm visualizations** with no explicit React/Remotion request, use `animate` (Manim/Python). Manim uses its own Python, Cairo/Pango and FFmpeg setup rather than Node.js. Missing Node.js does not authorize switching an explicit React request to another engine; report the missing prerequisite.
 

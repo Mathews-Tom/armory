@@ -1,5 +1,9 @@
 # Changelog — Remotion Video
 
+## 1.2.3
+
+- Route real local-web capture to `walkthrough-video`; keep explicit Remotion compositions here, including those using live footage as an input.
+
 ## 1.2.2
 
 - Route launch videos of the current project with no requested engine to `launch-video`. Explicit React/Remotion requests still stay here.

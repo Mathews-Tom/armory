@@ -1,8 +1,8 @@
 ---
 name: launch-video
-description: 'Turn the project in the current directory into a 15-25 second launch video: a project-specific story, real UI recreated in HTML/CSS, optional user-supplied music, a poster baked into frame 0, and postable share copy with any required credits. Rendering goes through the html-video package. Triggers on: "/brag", "let''s brag about this", "make a launch video", "launch video for this project", "turn this project into a video", "promo video for what I built". NOT for explaining a concept, algorithm or topic with no project behind it, use animate; NOT for an explicit React or Remotion composition, use remotion-video; NOT for an HTML video whose content is already scripted, use html-video.'
+description: 'Turn the project in the current directory into a 15-25 second launch video: a project-specific story, real UI recreated in HTML/CSS, optional user-supplied music, a poster baked into frame 0, and postable share copy with any required credits. Rendering goes through the html-video package. Triggers on: "/brag", "let''s brag about this", "make a launch video", "launch video for this project", "turn this project into a video", "promo video for what I built". NOT for recording a real local web workflow, use walkthrough-video; NOT for concepts or algorithms, use animate; for explicit React/Remotion use remotion-video, and for an already scripted HTML video use html-video.'
 metadata:
-  version: 1.0.0
+  version: 1.0.1
   category: visualization
   tags: [video, launch, promo, share-copy, storyboard, hyperframes]
   difficulty: intermediate
@@ -24,6 +24,7 @@ You built it; now show it off. This skill owns the story: what the project is, t
 | A scripted title sequence, comparison or caption video in HTML | `html-video` |
 | An algorithm, maths or concept explainer | `animate` |
 | A React or Remotion composition | `remotion-video` |
+| Record and verify a real workflow in a local browser | `walkthrough-video` |
 | Analysing an existing video | Not this skill |
 
 ## Prerequisites

@@ -1,5 +1,9 @@
 # Changelog — Launch Video
 
+## 1.0.1
+
+- Route requests for a verified live local-web take to `walkthrough-video`; keep authored launch teasers here.
+
 ## 1.0.0
 
 - Add the package: turn the current project into a 15–25 second launch video with a project-specific story, storyboard, tone presets, poster frame and share copy. Creative direction adapted from latent-spaces/brag (MIT) at `069432c`; `references/tones.md` is vendored verbatim.
