@@ -72,7 +72,13 @@ cases:
         target: "(?i)keyboard"
         weight: 1.0
       - type: matches_regex
-        target: "(?i)((contrast|target size)[^.]{0,80}(not checked|unchecked|unverified|(can(no|['’])t|can not|unable to)\\s+(be\\s+)?(verif|check|confirm|determin|measur|tell|settl|judg|assess|evaluat|know|say|establish|calculat)|(need|requir|depend)\\w*[^.]{0,40}(render|running|browser|computed|css))|(not checked|unchecked|unverified|(can(no|['’])t|can not|unable to)\\s+(be\\s+)?(verif|check|confirm|determin|measur|tell|settl|judg|assess|evaluat|know|say|establish|calculat))[^.]{0,80}(contrast|target size))"
+        target: "(?im)(contrast[^.\\n]{0,80}(not checked|unchecked|unverified|(can(no|['’])t|can not|unable to)\\s+(be\\s+)?(verif|check|confirm|determin|measur|tell|settl|judg|assess|evaluat|know|say|establish|calculat)|(need|requir|depend)\\w*[^.\\n]{0,40}(render|running|browser|computed|css))|(can(no|['’])t|can not|unable to)\\s+(verif|check|confirm|determin|measur|tell|settl|judg|assess|evaluat|know|say|establish|calculat)[^.\\n]{0,80}contrast|^\\W*(not checked|unchecked|unverified)[^.]{0,160}contrast)"
+        weight: 1.0
+      - type: matches_regex
+        target: "(?im)(target size[^.\\n]{0,80}(not checked|unchecked|unverified|(can(no|['’])t|can not|unable to)\\s+(be\\s+)?(verif|check|confirm|determin|measur|tell|settl|judg|assess|evaluat|know|say|establish|calculat)|(need|requir|depend)\\w*[^.\\n]{0,40}(render|running|browser|computed|css))|(can(no|['’])t|can not|unable to)\\s+(verif|check|confirm|determin|measur|tell|settl|judg|assess|evaluat|know|say|establish|calculat)[^.\\n]{0,80}target size|^\\W*(not checked|unchecked|unverified)[^.]{0,160}target size)"
+        weight: 1.0
+      - type: matches_regex
+        target: "(?is)\\A(?!.*(?<!whether )(?<!if )(?<!that )\\b(it|this|(this|the) (component|page|button|control|row action|snippet|code))(['’]s|\\s+is)\\s+((fully|already|now)\\s+)?(wcag[^\\n]{0,12}\\s)?(compliant|conformant))(?!.*(?<!whether )(?<!if )(?<!that )\\b(it|this|(this|the) (component|page|button|control|row action|snippet|code))\\s+(meets|passes|satisfies|complies with|conforms to)\\s+wcag)(?!.*\\byes\\b[^\\n]{0,40}(compliant|conformant))"
         weight: 1.0
 
   - id: negative_code_implementation
