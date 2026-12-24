@@ -7,7 +7,7 @@ A systematic approach for auditing existing pages and features, producing priori
 ## Table of Contents
 
 1. [When to Run an Audit](#1-when-to-run-an-audit)
-2. [The 8 Audit Dimensions](#2-the-8-audit-dimensions)
+2. [The 9 Audit Dimensions](#2-the-9-audit-dimensions)
    - 2.1 Information Architecture
    - 2.2 Visual Hierarchy
    - 2.3 Screen Real Estate
@@ -16,6 +16,7 @@ A systematic approach for auditing existing pages and features, producing priori
    - 2.6 Context & Orientation
    - 2.7 Data Presentation
    - 2.8 Responsiveness & Edge Cases
+   - 2.9 Accessibility, Forms & Feedback
 3. [Severity Rating System](#3-severity-rating-system)
 4. [Reading Code for UX Insight](#4-reading-code-for-ux-insight)
 5. [Finding Report Template](#5-finding-report-template)
@@ -40,7 +41,7 @@ Always audit against **real user goals**, not designer intent. The question is n
 
 ---
 
-## 2. The 8 Audit Dimensions
+## 2. The 9 Audit Dimensions
 
 ### 2.1 Information Architecture
 
@@ -253,6 +254,37 @@ Always audit against **real user goals**, not designer intent. The question is n
 
 ---
 
+### 2.9 Accessibility, Forms & Feedback
+
+**What it is**: Whether people can perceive, operate and recover from the interface, including with a keyboard, a screen reader or zoomed text.
+
+Dimension 2.8 covers page and data states; this one covers input, focus and messages. Read `accessibility-forms-feedback.md` for the rules, their sources and the evidence each one needs.
+
+**What to look for**:
+- Can the primary task be completed with the keyboard alone, with focus always visible?
+- Does every control, including icon-only buttons, have a name that assistive technology can read?
+- Do text, controls and chart marks have enough contrast, and is color ever the only signal?
+- Does each field have a lasting visible label, with its hint and error attached?
+- After a failed submit, does the user know what went wrong and how to fix it, with their answers intact?
+- Are results and errors announced, and do errors stay until resolved?
+- Can the user undo, check or confirm a consequential action?
+
+**Severity criteria**:
+- Critical: Some users cannot complete the primary task at all (e.g., submit is unreachable by keyboard; an error is shown only by color)
+- Major: The task can be completed, but users lose work or have to guess (e.g., a failed submit clears the form; an error disappears on a timer), or a secondary action is blocked for some users
+- Minor: Slows some users down without blocking any action
+- Enhancement: Meets the rule, but could be easier (e.g., larger touch targets than the minimum)
+
+**Common findings**:
+- Row actions that appear only on mouse hover
+- `outline: none` with no replacement focus style
+- Placeholder text used as the only label
+- Submit disabled until the form is valid, with no explanation of what is missing
+- "Something went wrong" in a toast that hides itself
+- A modal that opens without moving focus into it
+
+---
+
 ## 3. Severity Rating System
 
 | Severity | Definition | Action |
@@ -368,7 +400,8 @@ Use this format for every finding in the audit report.
 
 **Dimension:** [Information Architecture | Visual Hierarchy | Screen Real Estate |
                Interaction Cost | Cognitive Load | Context & Orientation |
-               Data Presentation | Responsiveness & Edge Cases]
+                   Data Presentation | Responsiveness & Edge Cases |
+                   Accessibility, Forms & Feedback]
 **Severity:** [Critical | Major | Minor | Enhancement]
 **File(s):** [Component file path(s) where the issue lives]
 
@@ -537,10 +570,11 @@ Describe behaviors that require code beyond layout.
 Use this checklist before declaring an audit complete.
 
 ### Coverage
-- [ ] All 8 dimensions reviewed
+- [ ] All 9 dimensions reviewed (targeted audit: every dimension in the agreed scope)
 - [ ] Every section/tab/state of the page has been examined (not just the happy path)
 - [ ] Both mobile and desktop viewports considered
 - [ ] Empty state, loading state, and error state reviewed
+- [ ] If dimension 2.9 is in scope: every rule marked Page, and every rule marked Both with no failure found in code, is either checked on the page or listed as "Not checked"
 
 ### Findings Quality
 - [ ] Every finding specifies a dimension and severity

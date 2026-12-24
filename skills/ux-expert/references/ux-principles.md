@@ -208,7 +208,7 @@ KPI cards are the highest-visibility real estate on any dashboard. They communic
 
 **Anatomy of an effective KPI card**:
 ```
-[Icon/Category label — small, low contrast]
+[Icon/Category label — small, muted, at least 4.5:1]
 [Primary value — large, high contrast, bold]
 [Unit or context — small, secondary]
 [Trend indicator — delta vs. previous period, colored]
