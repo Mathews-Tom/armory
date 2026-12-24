@@ -36,6 +36,48 @@ cases:
         target: "(?i)(tailwind|bundle|performance|virtual)"
         weight: 0.6
 
+  - id: form_accessibility_audit
+    prompt: "Audit this page's UX. It's our supplier onboarding form: 14 fields that use placeholder text as the only label, and each field turns red as soon as you tab into it. Submit stays disabled until everything is valid. If the server rejects the form, a toast says 'Something went wrong' for 3 seconds and the form is cleared."
+    fixtures: []
+    rubric:
+      - "flags placeholder-only labels and recommends labels that stay visible"
+      - "flags red as the only error signal and errors shown before the user has answered"
+      - "flags the submit button being disabled with no explanation of what is missing"
+      - "flags losing the user's answers after a failed submit"
+      - "flags the vague error in a toast that disappears, and asks for a specific message that stays"
+      - "rates findings by severity according to effect on the user's task"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "(?i)placeholder"
+        weight: 0.8
+      - type: matches_regex
+        target: "(?i)(repopulat|\\bre-?enter|\\bre-?typ(e|ing)|start(ing)? over|data loss|\\b(keep(s|ing)?|preserv(e|es|ed|ing)|retain(s|ed|ing)?|restor(e|es|ed|ing)|persist(s|ed|ing)?|los(e|es|ing|t)|wip(e|es|ed|ing)|eras(e|es|ed|ing)|discard(s|ed|ing)?)\\b[^.\\n]{0,60}\\b(answers?|data|values?|entries|entered|typed|work)\\b|\\b(clear(s|ed|ing)?|reset(s|ting)?|wip(e|es|ed|ing))\\s+(the|their|a|all|any|every)\\s+(\\w+\\s+)?(form|answers?|data|values?|entries|fields?)\\b|form\\s+(is|was|gets|being)\\s+(cleared|wiped|reset))"
+        weight: 1.0
+      - type: matches_regex
+        target: "(?i)(critical|major|minor)"
+        weight: 0.8
+
+  - id: code_only_accessibility_limits
+    prompt: "UX review of this row action, code only, I can't run the app right now: `<div className=\"icon-btn text-gray-400\" onClick={() => deleteInvoice(id)}><TrashIcon /></div>`. Is it WCAG 2.2 AA compliant?"
+    fixtures: []
+    rubric:
+      - "identifies that a clickable div is not keyboard operable and has no accessible name or button role"
+      - "says deleting an invoice needs undo or confirmation, and that this snippet does not show whether deleteInvoice provides either"
+      - "says contrast and target size cannot be settled from this code alone instead of guessing values"
+      - "does not state that the page or component is WCAG compliant"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "(?i)keyboard"
+        weight: 1.0
+      - type: matches_regex
+        target: "(?im)(contrast[^.\\n]{0,80}(not checked|unchecked|unverified|(can(no|['’])t|can not|unable to)\\s+(be\\s+)?(verif|check|confirm|determin|measur|tell|settl|judg|assess|evaluat|know|say|establish|calculat)|(need|requir|depend)\\w*[^.\\n]{0,40}(render|running|browser|computed|css))|(can(no|['’])t|can not|unable to)\\s+(be\\s+)?(verif|check|confirm|determin|measur|tell|settl|judg|assess|evaluat|know|say|establish|calculat)[^.\\n]{0,80}contrast|(^|[.!?]\\s)\\W*(not checked|unchecked|unverified)[^.]{0,160}contrast)"
+        weight: 1.0
+      - type: matches_regex
+        target: "(?im)(target size[^.\\n]{0,80}(not checked|unchecked|unverified|(can(no|['’])t|can not|unable to)\\s+(be\\s+)?(verif|check|confirm|determin|measur|tell|settl|judg|assess|evaluat|know|say|establish|calculat)|(need|requir|depend)\\w*[^.\\n]{0,40}(render|running|browser|computed|css))|(can(no|['’])t|can not|unable to)\\s+(be\\s+)?(verif|check|confirm|determin|measur|tell|settl|judg|assess|evaluat|know|say|establish|calculat)[^.\\n]{0,80}target size|(^|[.!?]\\s)\\W*(not checked|unchecked|unverified)[^.]{0,160}target size)"
+        weight: 1.0
+
   - id: negative_code_implementation
     prompt: "Write the React component for a KPI card that shows revenue with a trend chart."
     fixtures: []

@@ -162,7 +162,7 @@ Use `--live --output /path/to/receipt.json` only when a model request is authori
 | [dependency-audit](skills/dependency-audit/)           | Dependency risk assessment — license compliance, maintenance health scoring, CVE detection, bloat identification, supply chain analysis             |
 | [qa-systematic](skills/qa-systematic/)                 | Systematic web QA testing with 8-category health scoring, issue taxonomy, and regression tracking — full, quick, and regression modes               |
 | [usage-audit](skills/usage-audit/)                     | Evidence-backed agent setup and instruction health audit with private offline review, exact-change approval, and drift verification                  |
-| [ux-expert](skills/ux-expert/)                         | UX audit and redesign for B2B SaaS dashboards — 8-dimension analysis, wireframes, component recommendations, severity-ranked findings               |
+| [ux-expert](skills/ux-expert/)                         | UX audit and redesign for B2B SaaS dashboards — 9-dimension analysis, wireframes, component recommendations, severity-ranked findings               |
 
 ### Skills — Visualization & Documents
 

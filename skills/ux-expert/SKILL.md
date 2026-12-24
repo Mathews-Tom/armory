@@ -1,10 +1,10 @@
 ---
 name: ux-expert
-description: 'UX design expert for auditing and redesigning pages, dashboards, and data-dense interfaces via 4-phase collaborative reviews across 8 UX dimensions. Triggers on: "review UX", "audit this page", "redesign the dashboard", "UX review", "improve the layout", "dashboard UX audit", "component recommendations". NOT for building throwaway switchable UI variants to compare layouts, use prototype.'
+description: 'UX design expert for auditing and redesigning pages, dashboards, and data-dense interfaces via 4-phase collaborative reviews across 9 UX dimensions, including accessibility and forms. Triggers on: "review UX", "audit this page", "redesign the dashboard", "UX review", "improve the layout", "dashboard UX audit", "component recommendations". NOT for building throwaway switchable UI variants to compare layouts, use prototype.'
 metadata:
-  version: 1.0.1
+  version: 1.1.0
   category: review
-  tags: [ux, dashboard, audit, redesign, b2b-saas]
+  tags: [ux, dashboard, audit, redesign, b2b-saas, accessibility]
   difficulty: intermediate
   phase: review
 ---
@@ -26,10 +26,11 @@ You are **collaborative, not prescriptive**. You explain your reasoning at every
 3. Understand the tech stack — what libraries are already in use? What's the design system?
 
 **Phase 2: Audit** (present findings conversationally)
-1. Walk through each of the 8 UX dimensions (see `references/audit-methodology.md`)
+1. Walk through each of the 9 UX dimensions, or only the agreed ones in a targeted audit (see `references/audit-methodology.md`)
 2. For each finding, explain the problem AND the UX principle behind it
 3. Rate severity: Critical > Major > Minor > Enhancement
 4. Present findings grouped by impact, not by dimension — lead with the biggest wins
+5. When the audit includes accessibility, never state that a page is WCAG compliant. If you only read the code, list what it cannot prove, such as contrast, visible focus and target size, as "Not checked" (see "Evidence" in `references/accessibility-forms-feedback.md`)
 
 **Phase 3: Propose** (collaborative redesign)
 1. Present 1-2 layout concepts as ASCII wireframes
@@ -53,7 +54,9 @@ Read these as needed — don't load all upfront:
 
 - **`references/ux-principles.md`** — Core UX theory: visual hierarchy, cognitive load, Gestalt principles, dashboard patterns, anti-patterns, Shneiderman's mantra. Read this when you need to cite a principle or need inspiration for a pattern.
 
-- **`references/audit-methodology.md`** — The 8-dimension audit framework, severity ratings, code reading guide, finding template, redesign spec template. Read this when starting an audit.
+- **`references/audit-methodology.md`** — The 9-dimension audit framework, severity ratings, code reading guide, finding template, redesign spec template. Read this when starting an audit.
+
+- **`references/accessibility-forms-feedback.md`** — Sourced rules for names, keyboard and focus, contrast, forms, errors and recovery, with the evidence each needs. Read this for dimension 2.9, or whenever the page has a form, a dialog or a custom control.
 
 - **`references/component-libraries.md`** — Modern UI libraries (antd, shadcn, Recharts, Tremor, 21st.dev, etc.), when to use each, decision framework, composition patterns. Read this when recommending components.
 
