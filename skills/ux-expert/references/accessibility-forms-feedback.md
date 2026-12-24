@@ -11,7 +11,7 @@ Contents: [How to use these rules](#how-to-use-these-rules) · [Names and struct
 **Evidence.** Each rule names where its proof comes from:
 
 - **Code**: reading the components is enough.
-- **Page**: needs the rendered page, a keyboard or a measurement. Without one, list the rule under "Not checked" with what would settle it. Do not guess a contrast ratio or a target size.
+- **Page**: needs the rendered page, a keyboard or a measurement. Without one, list the rule under "Not checked" with what would settle it. Do not guess a contrast ratio or a target size. Let transitions and animations finish before measuring, because a color read partway through a hover, press or theme change can look like a contrast failure. If a measured color does not match the stylesheet value, measure again.
 - **Both**: code can prove a failure, but only the page can prove a pass. If you read only the code and found no failure, list the rule under "Not checked" too.
 
 **Severity.** Rate the effect on the user's task, not the WCAG level. A Level A gap on a decorative icon can be Minor; a Level AA gap that hides the only submit error can be Critical.

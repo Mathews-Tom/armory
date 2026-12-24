@@ -2,7 +2,7 @@
 name: ux-expert
 description: 'UX design expert for auditing and redesigning pages, dashboards, and data-dense interfaces via 4-phase collaborative reviews across 9 UX dimensions, including accessibility and forms. Triggers on: "review UX", "audit this page", "redesign the dashboard", "UX review", "improve the layout", "dashboard UX audit", "component recommendations". NOT for building throwaway switchable UI variants to compare layouts, use prototype.'
 metadata:
-  version: 1.1.0
+  version: 1.1.1
   category: review
   tags: [ux, dashboard, audit, redesign, b2b-saas, accessibility]
   difficulty: intermediate
