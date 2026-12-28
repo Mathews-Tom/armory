@@ -22,6 +22,7 @@ from engine.diagnostics import (
 from engine.geometry_checks import (
     check_ambiguous_corridors,
     check_edge_through_node,
+    check_label_collisions,
     check_label_node_overlap,
     check_label_route_clearance,
     check_layout,
@@ -39,6 +40,7 @@ from engine.layout import (
     compute_positions,
     compute_zone_boxes,
     icon_box,
+    node_ink_boxes,
     order_within_ranks,
     text_width,
 )
@@ -50,7 +52,7 @@ from engine.icons import (
 )
 from engine.model import Edge, Node, Spec
 from engine.receipts import RECEIPT_SCHEMA_VERSION, sha256
-from engine.routing import RoutedEdge, edge_label_box, route_edges
+from engine.routing import RoutedEdge, edge_label_box, edge_text_box, route_edges
 from engine.spec import SpecError, load_spec
 from engine.svg import check_editability
 from engine.pipeline import render as do_render
@@ -784,6 +786,60 @@ class TestEdgeLabelVisibility:
         label, zone = edge_label_box(result.routed_edges[0]), result.zone_boxes["vpc"]
         assert label.x2 < zone.x or label.x > zone.x
 
+    def test_labels_without_room_are_reported_not_stacked_silently(self) -> None:
+        spec = load_spec(
+            "nodes:\n  - id: a\n  - id: b\n"
+            "edges:\n"
+            "  - {from: a, to: b, label: HTTPS}\n"
+            "  - {from: b, to: a, label: publish}\n"
+        )
+        routes = [
+            RoutedEdge(spec.edges[0], ((0, 0), (90, 0)), (10, 30)),
+            RoutedEdge(spec.edges[1], ((0, 60), (90, 60)), (10, 30)),
+        ]
+
+        findings = check_label_collisions(spec, {}, routes)
+
+        assert [d.code for d in findings] == ["composition/label-collision"]
+        assert findings[0].subject == {
+            "label_edge": {"from": "b", "to": "a"},
+            "other_label_edge": {"from": "a", "to": "b"},
+        }
+
+    def test_reports_label_cut_by_a_zone_border(self) -> None:
+        spec = load_spec(
+            "zones:\n  - id: vpc\n"
+            "nodes:\n  - id: a\n  - {id: b, zone: vpc}\n"
+            "edges:\n  - {from: a, to: b, label: publish order events}\n"
+        )
+        zone_boxes = {"vpc": Box(60, 0, 200, 200)}
+        routed = RoutedEdge(spec.edges[0], ((0, 100), (150, 100)), (20, 90))
+
+        findings = check_label_collisions(spec, zone_boxes, [routed])
+
+        assert [d.code for d in findings] == ["composition/label-collision"]
+        assert findings[0].subject["zone"] == "vpc"
+
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    def test_source_badge_on_an_unlabelled_edge_stays_clear_of_nodes(
+        self, direction: str
+    ) -> None:
+        spec = load_spec(
+            f"direction: {direction}\n"
+            "sources:\n"
+            f"  - {{id: s, revision: '{'a' * 40}', path: x.py, lines: [1, 2]}}\n"
+            "nodes:\n  - {id: a, label: Orders API}\n  - id: b\n  - id: c\n"
+            "edges:\n  - {from: a, to: b, sources: [s]}\n  - {from: a, to: c}\n"
+        )
+
+        result = do_render(spec, _icon_lookup, source_badges=True)
+
+        badge = edge_text_box(result.routed_edges[0])
+        assert badge is not None
+        for node in spec.nodes:
+            for ink in node_ink_boxes(node, result.node_boxes[node.id]):
+                assert not badge.overlaps(ink)
+
     def test_reports_label_hidden_behind_its_target_icon(self) -> None:
         spec = load_spec(
             "nodes:\n  - id: a\n  - id: b\n"
@@ -1045,6 +1101,21 @@ class TestZoneOverlapAssertion:
 
 
 class TestForeignNodeInZone:
+    @pytest.mark.parametrize("edges", ["edges: [{from: user, to: app}]", ""])
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    def test_outside_node_next_to_a_nested_zone_is_not_foreign(
+        self, direction: str, edges: str
+    ) -> None:
+        spec = load_spec(
+            f"direction: {direction}\n"
+            "zones:\n  - id: region\n  - {id: vnet, parent: region}\n"
+            "nodes:\n  - id: user\n  - {id: app, zone: vnet}\n" + edges
+        )
+
+        result = do_render(spec, _icon_lookup)
+
+        assert result.diagnostics == []
+
     def test_external_node_drawn_inside_a_zone_blocks(self) -> None:
         spec = load_spec(
             "zones:\n  - id: core\n"
@@ -1376,8 +1447,8 @@ class TestCliContract:
         assert payload["artifact"]["bytes"] > 0
         assert payload["output"] == {"path": None, "written": False}
         assert payload["validation"] == {
-            "checks_passed": 10,
-            "checks_total": 10,
+            "checks_passed": 11,
+            "checks_total": 11,
             "quality": "standard",
             "composition_status": "passed",
             "errors": 0,

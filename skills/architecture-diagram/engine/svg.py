@@ -14,14 +14,17 @@ from .layout import (
     NODE_SUBLABEL_FONT_SIZE,
     NODE_TEXT_PADDING,
     NODE_W,
+    SOURCE_BADGE_FONT_SIZE,
+    SOURCE_BADGE_LINE_H,
     ZONE_TITLE_FONT_SIZE,
     Box,
     icon_box,
+    source_badge_text,
     text_width,
     zone_ancestors,
 )
 from .model import Node, Spec, Zone
-from .routing import RoutedEdge, edge_label_box
+from .routing import RoutedEdge, edge_text_box
 
 EDGE_COLORS = {
     "realtime": "#2563EB",
@@ -102,12 +105,14 @@ def _source_attributes(source_ids: tuple[str, ...]) -> str:
     return f' data-source-ids="{_escape(joined)}"><title>{_escape(joined)}</title>'
 
 
-def _source_badge(source_ids: tuple[str, ...], x: float, y: float) -> str:
+def _source_badge(
+    source_ids: tuple[str, ...], x: float, y: float, anchor: str = "middle"
+) -> str:
     if not source_ids:
         return ""
     return (
-        f'<text x="{x:g}" y="{y:g}" font-size="8" font-weight="700" '
-        f'text-anchor="middle" fill="#047857">VERIFIED SRC {len(source_ids)}</text>'
+        f'<text x="{x:g}" y="{y:g}" font-size="{SOURCE_BADGE_FONT_SIZE:g}" font-weight="700" '
+        f'text-anchor="{anchor}" fill="#047857">{source_badge_text(source_ids)}</text>'
     )
 
 
@@ -208,7 +213,8 @@ def _edge_svg(routed: RoutedEdge, source_badges: bool) -> str:
             f'<text x="{x:g}" y="{y:g}" font-size="{EDGE_LABEL_FONT_SIZE:g}" fill="{color}">{_escape(edge.label)}</text>'
         )
     x, y = routed.label_pos
-    parts.append(_source_badge(source_ids, x, y + 14))
+    badge_y = y + SOURCE_BADGE_LINE_H if edge.label else y
+    parts.append(_source_badge(source_ids, x, badge_y, "start"))
     parts.append("</g>")
     return "".join(parts)
 
@@ -242,7 +248,7 @@ def emit_svg(
     all_extents = [
         *node_boxes.values(),
         *zone_boxes.values(),
-        *(edge_label_box(routed) for routed in routed_edges if routed.edge.label),
+        *(text for routed in routed_edges if (text := edge_text_box(routed))),
     ]
     width = max((box.x2 for box in all_extents), default=NODE_W) + MARGIN
     height = max((box.y2 for box in all_extents), default=NODE_H) + MARGIN

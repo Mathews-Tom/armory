@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from .diagnostics import Diagnostic, SEVERITY_ERROR, SEVERITY_WARNING
-from .layout import Box, box_evidence, node_ink_boxes, zone_ancestors
+from .layout import (
+    Box,
+    box_evidence,
+    node_ink_boxes,
+    zone_ancestors,
+    zone_title_box,
+)
 from .model import Edge, Spec
 from .routing import (
     LABEL_ROUTE_CLEARANCE,
@@ -11,6 +17,7 @@ from .routing import (
     RoutedEdge,
     edge_label_box,
     segment_box,
+    zone_border_boxes,
 )
 
 MIN_ROUTE_SEGMENT = 8.0
@@ -334,6 +341,52 @@ def check_label_node_overlap(
                     ),
                 )
             )
+    return findings
+
+
+def check_label_collisions(
+    spec: Spec, zone_boxes: dict[str, Box], routed_edges: list[RoutedEdge]
+) -> list[Diagnostic]:
+    """Detect an edge label on top of another label or a zone's border or title."""
+    obstacles: list[tuple[dict[str, object], str, Box]] = []
+    for zone in spec.zones:
+        zone_box = zone_boxes[zone.id]
+        for box in (*zone_border_boxes(zone_box), zone_title_box(zone, zone_box)):
+            obstacles.append(({"zone": zone.id}, f"zone {zone.id!r}", box))
+    findings: list[Diagnostic] = []
+    for routed in routed_edges:
+        edge = routed.edge
+        if not edge.label:
+            continue
+        label_box = edge_label_box(routed)
+        label_edge = {"from": edge.src, "to": edge.dst}
+        reported: list[dict[str, object]] = []
+        for subject, description, box in obstacles:
+            if subject in reported or label_box.gap_to(box) > 0:
+                continue
+            reported.append(subject)
+            findings.append(
+                Diagnostic(
+                    code="composition/label-collision",
+                    severity=SEVERITY_WARNING,
+                    message=(
+                        f"label {edge.label!r} on edge {edge.src!r}->{edge.dst!r} "
+                        f"is drawn over {description}"
+                    ),
+                    subject={"label_edge": label_edge, **subject},
+                    evidence={
+                        "label_box": box_evidence(label_box),
+                        "obstacle_box": box_evidence(box),
+                    },
+                    supported_fixes=(
+                        "shorten the edge label",
+                        "merge parallel or opposite connections that say the same thing",
+                    ),
+                )
+            )
+        obstacles.append(
+            ({"other_label_edge": label_edge}, f"label {edge.label!r}", label_box)
+        )
     return findings
 
 

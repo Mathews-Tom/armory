@@ -7,9 +7,12 @@ from itertools import pairwise
 
 from .layout import (
     EDGE_LABEL_FONT_SIZE,
+    SOURCE_BADGE_FONT_SIZE,
+    SOURCE_BADGE_LINE_H,
     Box,
     icon_box,
     node_ink_boxes,
+    source_badge_text,
     text_width,
     zone_title_box,
 )
@@ -61,8 +64,22 @@ def segment_box(start: tuple[float, float], end: tuple[float, float]) -> Box:
     )
 
 
+def edge_text_box(routed: RoutedEdge) -> Box | None:
+    """Return the area of an edge's label and the source badge below it."""
+    edge = routed.edge
+    if not edge.label and not edge.sources:
+        return None
+    x, baseline = routed.label_pos
+    label_w = text_width(edge.label, EDGE_LABEL_FONT_SIZE)
+    if not edge.sources:
+        return Box(x, baseline - EDGE_LABEL_FONT_SIZE, label_w, EDGE_LABEL_FONT_SIZE)
+    badge_w = text_width(source_badge_text(edge.sources), SOURCE_BADGE_FONT_SIZE)
+    height = EDGE_LABEL_FONT_SIZE + (SOURCE_BADGE_LINE_H if edge.label else 0)
+    return Box(x, baseline - EDGE_LABEL_FONT_SIZE, max(label_w, badge_w), height)
+
+
 def _label_candidates(
-    points: tuple[tuple[float, float], ...], width: float
+    points: tuple[tuple[float, float], ...], text: Box
 ) -> list[tuple[float, float]]:
     """List text origins beside the route, longest segment and midpoint first."""
     segments = sorted(
@@ -76,17 +93,23 @@ def _label_candidates(
         for fraction in (0.5, 0.25, 0.75):
             x, y = x0 + (x1 - x0) * fraction, y0 + (y1 - y0) * fraction
             if y0 == y1:
-                left = x - width / 2
-                candidates.append((left, y - LABEL_ROUTE_GAP))
-                candidates.append((left, y + LABEL_ROUTE_GAP + EDGE_LABEL_FONT_SIZE))
+                left = x - text.w / 2
+                corners = [
+                    (left, y - LABEL_ROUTE_GAP - text.h),
+                    (left, y + LABEL_ROUTE_GAP),
+                ]
             else:
-                baseline = y + EDGE_LABEL_FONT_SIZE / 2
-                candidates.append((x + LABEL_ROUTE_GAP, baseline))
-                candidates.append((x - LABEL_ROUTE_GAP - width, baseline))
+                top = y - text.h / 2
+                corners = [
+                    (x + LABEL_ROUTE_GAP, top),
+                    (x - LABEL_ROUTE_GAP - text.w, top),
+                ]
+            candidates += [(left, top + EDGE_LABEL_FONT_SIZE) for left, top in corners]
     return candidates
 
 
-def _zone_border_boxes(box: Box) -> list[Box]:
+def zone_border_boxes(box: Box) -> list[Box]:
+    """Return the four border lines of a zone."""
     corners = [(box.x, box.y), (box.x2, box.y), (box.x2, box.y2), (box.x, box.y2)]
     return [
         segment_box(start, end)
@@ -100,7 +123,11 @@ def _place_labels(
     zone_boxes: dict[str, Box],
     routed_edges: list[RoutedEdge],
 ) -> None:
-    """Move each label to the first position clear of everything already drawn."""
+    """Move each label to the first position clear of everything already drawn.
+
+    A label with no clear position keeps the first one; the label checks in
+    `geometry_checks` then report what it collides with.
+    """
     ink = [
         box for node in spec.nodes for box in node_ink_boxes(node, node_boxes[node.id])
     ]
@@ -111,27 +138,29 @@ def _place_labels(
     ]
     for zone in spec.zones:
         zone_box = zone_boxes[zone.id]
-        lines += _zone_border_boxes(zone_box)
+        lines += zone_border_boxes(zone_box)
         ink.append(zone_title_box(zone, zone_box))
-    placed: list[Box] = []
+
     for routed in routed_edges:
-        if not routed.edge.label:
+        text = edge_text_box(routed)
+        if text is None:
             continue
-        width = text_width(routed.edge.label, EDGE_LABEL_FONT_SIZE)
-        candidates = _label_candidates(routed.points, width)
+        candidates = _label_candidates(routed.points, text)
         for candidate in candidates:
             routed.label_pos = candidate
-            label = edge_label_box(routed)
+            text = edge_text_box(routed)
+            assert text is not None
             if (
-                label.x >= 0
-                and not any(label.overlaps(box) for box in ink)
-                and not any(label.overlaps(box) for box in placed)
-                and all(label.gap_to(line) >= LABEL_ROUTE_CLEARANCE for line in lines)
+                text.x >= 0
+                and not any(text.overlaps(box) for box in ink)
+                and all(text.gap_to(line) >= LABEL_ROUTE_CLEARANCE for line in lines)
             ):
                 break
         else:
             routed.label_pos = candidates[0]
-        placed.append(edge_label_box(routed))
+            text = edge_text_box(routed)
+            assert text is not None
+        ink.append(text)
 
 
 def _centered_offsets(count: int, maximum: float) -> list[float]:

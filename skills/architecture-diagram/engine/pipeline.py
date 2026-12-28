@@ -14,6 +14,7 @@ from .diagnostics import (
 from .geometry_checks import (
     check_ambiguous_corridors,
     check_edge_through_node,
+    check_label_collisions,
     check_label_node_overlap,
     check_label_route_clearance,
     check_layout,
@@ -71,6 +72,7 @@ def render(
     diagnostics += check_proper_crossings(routed_edges)
     diagnostics += check_ambiguous_corridors(routed_edges)
     diagnostics += check_label_node_overlap(spec, node_boxes, routed_edges)
+    diagnostics += check_label_collisions(spec, zone_boxes, routed_edges)
     diagnostics += check_label_route_clearance(routed_edges)
 
     icons: dict[str, IconRef | None] = {}

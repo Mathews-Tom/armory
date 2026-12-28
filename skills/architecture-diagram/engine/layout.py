@@ -19,6 +19,8 @@ ZONE_PAD = 22
 ZONE_LABEL_H = 26
 
 EDGE_LABEL_FONT_SIZE = 10.0
+SOURCE_BADGE_FONT_SIZE = 8.0
+SOURCE_BADGE_LINE_H = 14.0
 ZONE_TITLE_FONT_SIZE = 11.0
 NODE_LABEL_FONT_SIZE = 12.0
 NODE_SUBLABEL_FONT_SIZE = 10.5
@@ -97,6 +99,10 @@ def node_ink_boxes(node: Node, box: Box) -> tuple[Box, Box]:
     text_h = 30.0 if node.sublabel else 15.0
     text = Box(box.x + (box.w - text_w) / 2, box.y + ICON + 7, text_w, text_h)
     return icon_box(box), text
+
+
+def source_badge_text(source_ids: tuple[str, ...]) -> str:
+    return f"VERIFIED SRC {len(source_ids)}"
 
 
 def zone_title_box(zone: Zone, box: Box) -> Box:
@@ -204,16 +210,19 @@ def compute_positions(
         (len(zone_ancestors(spec, zone.id)) + 1 for zone in spec.zones),
         default=0,
     )
-    top_offset = MARGIN + TITLE_H + deepest_zone * (ZONE_PAD + ZONE_LABEL_H)
+    zone_header = deepest_zone * (ZONE_PAD + ZONE_LABEL_H)
+    top_offset = MARGIN + TITLE_H + zone_header
+    # One zone can end and another begin between two rows.
+    row_gap = max(ROW_GAP, zone_header + deepest_zone * ZONE_PAD)
     boxes: dict[str, Box] = {}
     for node in spec.nodes:
         rank_id, order_id = rank[node.id], order[node.id]
         if spec.direction == "TB":
             x = MARGIN + order_id * (NODE_W + COL_GAP)
-            y = top_offset + rank_id * (NODE_H + ROW_GAP)
+            y = top_offset + rank_id * (NODE_H + row_gap)
         else:
             x = MARGIN + rank_id * (NODE_W + COL_GAP)
-            y = top_offset + order_id * (NODE_H + ROW_GAP)
+            y = top_offset + order_id * (NODE_H + row_gap)
         boxes[node.id] = Box(x, y, NODE_W, NODE_H)
     return boxes
 

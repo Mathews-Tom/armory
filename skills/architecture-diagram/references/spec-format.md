@@ -56,7 +56,7 @@ nodes:
     sources: [src-api]       # optional declared source ids, each at most once
 ```
 
-`service` is the exact cache slug from `references/services-aws.yaml`, `references/services-azure.yaml`, or `references/services-gcp.yaml` (cloud providers) or `references/icons-generic.md` (`provider: generic`) — not a free-text service name. A `service` slug with no matching cache entry produces a `warning: no icon for node` at render time and the node falls back to a labeled placeholder (a colored square with the label's first letter) rather than failing the render. A node with no `service` set at all renders the same placeholder silently — that's the correct default for a component with no natural icon, not an error.
+`service` is the exact cache slug from `references/services-aws.yaml`, `references/services-azure.yaml`, or `references/services-gcp.yaml` (cloud providers) or `references/icons-generic.md` (`provider: generic`) — not a free-text service name. A `service` slug with no matching cache entry is a blocking `icon/not-found` error. A node with no `service` set at all renders a labeled placeholder (a colored square with the label's first letter) silently — that's the correct default for a component with no natural icon, not an error.
 
 ## `zones`
 
@@ -72,7 +72,7 @@ Every zone must have at least one member node (directly assigned via that node's
 
 Nesting is unlimited depth via `parent`. A zone's rendered box is the bounding box of everything inside it (member nodes' positions plus child zones' boxes) with padding and a label header — you don't set zone size or position; the layout engine computes it from what's actually inside.
 
-**Keep each zone's members contiguous in the `nodes` list order.** The layout engine assigns rank/order from the node graph, not from zone membership directly; if two zones' members end up interleaved across ranks, their bounding boxes can end up overlapping. `geometry_checks.py` catches this (`warning: zone overlap`) rather than shipping a broken-looking diagram, but the fix is almost always reordering `nodes` so each zone's members sit together, or reconsidering whether the topology genuinely needs that interleaving.
+**Keep each zone's members contiguous in the `nodes` list order.** The layout engine assigns rank/order from the node graph, not from zone membership directly; if two zones' members end up interleaved across ranks, their bounding boxes can end up overlapping. `geometry_checks.py` catches this (`error: zone overlap`) rather than shipping a broken-looking diagram, but the fix is almost always reordering `nodes` so each zone's members sit together, or reconsidering whether the topology genuinely needs that interleaving.
 
 ## `edges`
 
