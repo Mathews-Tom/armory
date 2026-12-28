@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .diagnostics import (
     QUALITY_STANDARD,
@@ -53,12 +53,23 @@ class RenderResult:
         return not self.errors
 
 
+def _without_sources(spec: Spec) -> Spec:
+    """Drop source references, so badges that are not drawn take no space."""
+    return replace(
+        spec,
+        nodes=[replace(node, sources=()) for node in spec.nodes],
+        edges=[replace(edge, sources=()) for edge in spec.edges],
+    )
+
+
 def render(
     spec: Spec,
     icon_lookup: IconLookup,
     quality: str = QUALITY_STANDARD,
     source_badges: bool = False,
 ) -> RenderResult:
+    if not source_badges:
+        spec = _without_sources(spec)
     diagnostics: list[Diagnostic] = []
     diagnostics += check_deployment_profile(spec)
     rank = assign_ranks(spec)

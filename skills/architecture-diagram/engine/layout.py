@@ -87,8 +87,8 @@ def icon_box(box: Box) -> Box:
     return Box(box.x + (NODE_W - ICON) / 2, box.y, ICON, ICON)
 
 
-def node_ink_boxes(node: Node, box: Box) -> tuple[Box, Box]:
-    """Return the painted icon square and the text block beneath it."""
+def node_ink_boxes(node: Node, box: Box) -> list[Box]:
+    """Return the painted icon square and each block of text beneath it."""
     text_w = min(
         box.w,
         max(
@@ -98,7 +98,16 @@ def node_ink_boxes(node: Node, box: Box) -> tuple[Box, Box]:
     )
     text_h = 30.0 if node.sublabel else 15.0
     text = Box(box.x + (box.w - text_w) / 2, box.y + ICON + 7, text_w, text_h)
-    return icon_box(box), text
+    if not node.sources:
+        return [icon_box(box), text]
+    badge_w = text_width(source_badge_text(node.sources), SOURCE_BADGE_FONT_SIZE)
+    badge = Box(
+        box.x + (box.w - badge_w) / 2,
+        box.y2 - 8 - SOURCE_BADGE_FONT_SIZE,
+        badge_w,
+        SOURCE_BADGE_FONT_SIZE,
+    )
+    return [icon_box(box), text, badge]
 
 
 def source_badge_text(source_ids: tuple[str, ...]) -> str:

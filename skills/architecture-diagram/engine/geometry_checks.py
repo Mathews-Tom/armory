@@ -15,7 +15,7 @@ from .routing import (
     LABEL_ROUTE_CLEARANCE,
     MIN_INTERIOR_ROUTE_SEGMENT,
     RoutedEdge,
-    edge_label_box,
+    edge_text_box,
     segment_box,
     zone_border_boxes,
 )
@@ -304,6 +304,10 @@ def check_ambiguous_corridors(routed_edges: list[RoutedEdge]) -> list[Diagnostic
     return findings
 
 
+def _edge_text_name(edge: Edge) -> str:
+    return f"label {edge.label!r}" if edge.label else "source badge"
+
+
 def check_label_node_overlap(
     spec: Spec, node_boxes: dict[str, Box], routed_edges: list[RoutedEdge]
 ) -> list[Diagnostic]:
@@ -311,9 +315,9 @@ def check_label_node_overlap(
     findings: list[Diagnostic] = []
     for routed in routed_edges:
         edge = routed.edge
-        if not edge.label:
+        label_box = edge_text_box(routed)
+        if label_box is None:
             continue
-        label_box = edge_label_box(routed)
         for node in spec.nodes:
             covering = [
                 box
@@ -327,7 +331,7 @@ def check_label_node_overlap(
                     code="layout/label-node-overlap",
                     severity=SEVERITY_ERROR,
                     message=(
-                        f"label {edge.label!r} on edge {edge.src!r}->{edge.dst!r} "
+                        f"{_edge_text_name(edge)} on edge {edge.src!r}->{edge.dst!r} "
                         f"is covered by node {node.id!r}"
                     ),
                     subject={"from": edge.src, "to": edge.dst, "node": node.id},
@@ -356,9 +360,9 @@ def check_label_collisions(
     findings: list[Diagnostic] = []
     for routed in routed_edges:
         edge = routed.edge
-        if not edge.label:
+        label_box = edge_text_box(routed)
+        if label_box is None:
             continue
-        label_box = edge_label_box(routed)
         label_edge = {"from": edge.src, "to": edge.dst}
         reported: list[dict[str, object]] = []
         for subject, description, box in obstacles:
@@ -370,7 +374,7 @@ def check_label_collisions(
                     code="composition/label-collision",
                     severity=SEVERITY_WARNING,
                     message=(
-                        f"label {edge.label!r} on edge {edge.src!r}->{edge.dst!r} "
+                        f"{_edge_text_name(edge)} on edge {edge.src!r}->{edge.dst!r} "
                         f"is drawn over {description}"
                     ),
                     subject={"label_edge": label_edge, **subject},
@@ -385,7 +389,7 @@ def check_label_collisions(
                 )
             )
         obstacles.append(
-            ({"other_label_edge": label_edge}, f"label {edge.label!r}", label_box)
+            ({"other_label_edge": label_edge}, _edge_text_name(edge), label_box)
         )
     return findings
 
@@ -394,9 +398,9 @@ def check_label_route_clearance(routed_edges: list[RoutedEdge]) -> list[Diagnost
     """Detect a label mask that a route, including its own, runs through."""
     findings: list[Diagnostic] = []
     for labeled in routed_edges:
-        if not labeled.edge.label:
+        label_box = edge_text_box(labeled)
+        if label_box is None:
             continue
-        label_box = edge_label_box(labeled)
         for routed in routed_edges:
             for segment_index, (start, end) in enumerate(
                 zip(routed.points, routed.points[1:])

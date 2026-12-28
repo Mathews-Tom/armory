@@ -784,7 +784,7 @@ class TestEdgeLabelVisibility:
         result = do_render(spec, _icon_lookup)
 
         label, zone = edge_label_box(result.routed_edges[0]), result.zone_boxes["vpc"]
-        assert label.x2 < zone.x or label.x > zone.x
+        assert label.x2 < zone.x or (zone.x < label.x and label.x2 < zone.x2)
 
     def test_labels_without_room_are_reported_not_stacked_silently(self) -> None:
         spec = load_spec(
@@ -839,6 +839,41 @@ class TestEdgeLabelVisibility:
         for node in spec.nodes:
             for ink in node_ink_boxes(node, result.node_boxes[node.id]):
                 assert not badge.overlaps(ink)
+
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    def test_sources_take_no_space_until_badges_are_drawn(self, direction: str) -> None:
+        spec_text = (
+            f"direction: {direction}\n"
+            "sources:\n"
+            f"  - {{id: s, revision: '{'a' * 40}', path: x.py, lines: [1, 2]}}\n"
+            "zones: [{id: z}]\n"
+            "nodes: [{id: a, sources: [s]}, {id: b, zone: z}]\n"
+            "edges: [{from: b, to: a, label: publish order events, sources: [s]}]\n"
+        )
+
+        sourced = do_render(load_spec(spec_text), _icon_lookup)
+        plain = do_render(
+            load_spec(spec_text.replace(", sources: [s]", "")), _icon_lookup
+        )
+
+        assert sourced.svg == plain.svg
+        assert sourced.diagnostics == plain.diagnostics
+
+    def test_label_stays_clear_of_a_node_source_badge(self) -> None:
+        spec = load_spec(
+            "direction: TB\n"
+            "sources:\n"
+            f"  - {{id: s, revision: '{'a' * 40}', path: x.py, lines: [1, 2]}}\n"
+            "nodes: [{id: a, sources: [s]}, {id: b}]\n"
+            "edges: [{from: a, to: b, label: HTTPS}]\n"
+        )
+
+        result = do_render(spec, _icon_lookup, source_badges=True)
+
+        label = edge_label_box(result.routed_edges[0])
+        ink = node_ink_boxes(spec.nodes[0], result.node_boxes["a"])
+        assert len(ink) == 3
+        assert not any(label.overlaps(box) for box in ink)
 
     def test_reports_label_hidden_behind_its_target_icon(self) -> None:
         spec = load_spec(
