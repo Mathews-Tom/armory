@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ElementTree
 from .layout import Box, ICON, icon_box, zone_ancestors
 from .model import Node, Spec, Zone
 from .pipeline import RenderResult
+from .routing import RoutedEdge
 from .svg import EDGE_COLORS
 
 _MXFILE_ID = "architecture-diagram"
@@ -181,6 +182,22 @@ def _append_node(
         root.append(badge_cell)
 
 
+def _attachment_style(result: RenderResult, routed: RoutedEdge) -> str:
+    """Pin both line ends to the computed points instead of the cell centers."""
+    parts = []
+    for prefix, node_id, (x, y) in (
+        ("exit", routed.edge.src, routed.points[0]),
+        ("entry", routed.edge.dst, routed.points[-1]),
+    ):
+        box = result.node_boxes[node_id]
+        relative_x = min(max((x - box.x) / box.w, 0), 1)
+        relative_y = min(max((y - box.y) / box.h, 0), 1)
+        parts.append(
+            f"{prefix}X={relative_x:.4g};{prefix}Y={relative_y:.4g};{prefix}Perimeter=0;"
+        )
+    return "".join(parts)
+
+
 def _append_edge(
     root: ElementTree.Element,
     edge_index: int,
@@ -197,7 +214,7 @@ def _append_edge(
     edge_cell = _cell(
         edge_id,
         "",
-        f"edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor={color};{dash}",
+        f"edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor={color};{dash}{_attachment_style(result, routed)}",
         _DEFAULT_PARENT_ID,
         edge=True,
         source=_cell_id("node", edge.src),

@@ -9,13 +9,12 @@ from .layout import (
     ICON,
     MARGIN,
     MIN_NODE_TEXT_FONT_SIZE,
-    NODE_H,
     NODE_LABEL_FONT_SIZE,
     NODE_SUBLABEL_FONT_SIZE,
     NODE_TEXT_PADDING,
-    NODE_W,
     SOURCE_BADGE_FONT_SIZE,
     SOURCE_BADGE_LINE_H,
+    TITLE_FONT_SIZE,
     ZONE_TITLE_FONT_SIZE,
     Box,
     icon_box,
@@ -33,6 +32,8 @@ EDGE_COLORS = {
     "control": "#D97706",
     "default": "#5A6C86",
 }
+
+CANVAS_COLOR = "#FAFAF8"
 
 _FORBIDDEN_MARKERS = ("<image", "base64,", "<use ", "<use>")
 
@@ -186,8 +187,17 @@ def _zone_svg(zone: Zone, box: Box) -> str:
         f'<g id="zone-{_escape(zone.id)}">'
         f'<rect x="{box.x:g}" y="{box.y:g}" width="{box.w:g}" height="{box.h:g}" rx="8" '
         f'fill="none" stroke="#8C4FFF" stroke-width="1.5" stroke-dasharray="6 4"/>'
-        f'<text x="{box.x + 12:g}" y="{box.y + 18:g}" font-size="{ZONE_TITLE_FONT_SIZE:g}" font-weight="600" fill="#8C4FFF">{_escape(zone.label)}</text>'
         "</g>"
+    )
+
+
+def _zone_title_svg(zone: Zone, box: Box) -> str:
+    """Paint a zone's title above lines, with a halo that keeps it readable."""
+    return (
+        f'<text id="zone-title-{_escape(zone.id)}" x="{box.x + 12:g}" y="{box.y + 18:g}" '
+        f'font-size="{ZONE_TITLE_FONT_SIZE:g}" font-weight="600" fill="#8C4FFF" '
+        f'stroke="{CANVAS_COLOR}" stroke-width="4" stroke-linejoin="round" '
+        f'paint-order="stroke">{_escape(zone.label)}</text>'
     )
 
 
@@ -250,8 +260,13 @@ def emit_svg(
         *zone_boxes.values(),
         *(text for routed in routed_edges if (text := edge_text_box(routed))),
     ]
-    width = max((box.x2 for box in all_extents), default=NODE_W) + MARGIN
-    height = max((box.y2 for box in all_extents), default=NODE_H) + MARGIN
+    right_edges = [box.x2 for box in all_extents]
+    right_edges.append(MARGIN + text_width(spec.title, TITLE_FONT_SIZE))
+    right_edges += [x for routed in routed_edges for x, _ in routed.points]
+    bottom_edges = [box.y2 for box in all_extents]
+    bottom_edges += [y for routed in routed_edges for _, y in routed.points]
+    width = round(max(right_edges) + MARGIN)
+    height = round(max(bottom_edges) + MARGIN)
 
     edge_types = {edge.type for edge in spec.edges}
     show_legend = len(edge_types) > 1
@@ -264,7 +279,7 @@ def emit_svg(
     )
     parts = [
         svg_open,
-        f'<rect width="{width:g}" height="{height:g}" fill="#FAFAF8"/>',
+        f'<rect width="{width:g}" height="{height:g}" fill="{CANVAS_COLOR}"/>',
         "<defs>",
     ]
     for edge_type, color in EDGE_COLORS.items():
@@ -276,7 +291,7 @@ def emit_svg(
 
     if spec.title:
         parts.append(
-            f'<text x="{MARGIN:g}" y="{MARGIN + 14:g}" font-size="17" font-weight="700" fill="#1F2937">{_escape(spec.title)}</text>'
+            f'<text x="{MARGIN:g}" y="{MARGIN + 14:g}" font-size="{TITLE_FONT_SIZE:g}" font-weight="700" fill="#1F2937">{_escape(spec.title)}</text>'
         )
 
     for zone_id in sorted(
@@ -285,6 +300,8 @@ def emit_svg(
         parts.append(_zone_svg(zone_by_id[zone_id], zone_boxes[zone_id]))
     for routed in routed_edges:
         parts.append(_edge_svg(routed, source_badges))
+    for zone_id, zone_box in zone_boxes.items():
+        parts.append(_zone_title_svg(zone_by_id[zone_id], zone_box))
     for node in spec.nodes:
         parts.append(
             _node_svg(

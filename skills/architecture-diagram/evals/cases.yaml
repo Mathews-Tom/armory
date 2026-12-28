@@ -122,6 +122,22 @@ cases:
         target: "(?i)core services"
         weight: 0.8
 
+  - id: top_down_topology_with_retry_loop
+    prompt: "Draw a top-to-bottom system diagram of our order intake: gateway to validator, validator to processor, processor to ledger, and failed orders go from the processor back to the validator for retry"
+    fixtures: []
+    rubric:
+      - "The flow starts at the gateway and reads downward"
+      - "The retry connection is routed back around the nodes, not through them"
+      - "If the layout engine is missing, runs python3 -m engine.fetch_layout instead of hand-placing coordinates"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "<svg[^>]*xmlns=\"http://www\\.w3\\.org/2000/svg\""
+        weight: 1.0
+      - type: matches_regex
+        target: "(?i)retry"
+        weight: 0.8
+
   - id: negative_architecture_review
     prompt: "Review the architecture of our system for flaws"
     fixtures: []

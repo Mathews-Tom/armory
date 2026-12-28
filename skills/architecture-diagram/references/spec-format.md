@@ -72,7 +72,7 @@ Every zone must have at least one member node (directly assigned via that node's
 
 Nesting is unlimited depth via `parent`. A zone's rendered box is the bounding box of everything inside it (member nodes' positions plus child zones' boxes) with padding and a label header — you don't set zone size or position; the layout engine computes it from what's actually inside.
 
-**Keep each zone's members contiguous in the `nodes` list order.** The layout engine assigns rank/order from the node graph, not from zone membership directly; if two zones' members end up interleaved across ranks, their bounding boxes can end up overlapping. `geometry_checks.py` catches this (`error: zone overlap`) rather than shipping a broken-looking diagram, but the fix is almost always reordering `nodes` so each zone's members sit together, or reconsidering whether the topology genuinely needs that interleaving.
+Zones never overlap unless one is nested in the other, and a node outside a zone is never drawn inside it. The order of `nodes` does not affect this.
 
 ## `edges`
 
@@ -90,7 +90,7 @@ An edge referencing a node id that doesn't exist in `nodes` is a spec error. Edg
 
 Under `profile: deployment-ownership`, a labeled cross-security-zone edge names the mechanism used at that boundary. The profile rejects an empty or whitespace-only label; it does not infer one from `type`, a service name, or endpoint labels.
 
-`type` drives both the connector's color/style and whether a legend renders — see the connection type table in `SKILL.md`. Cycles (a connects to b, b connects back to a) are fine; the rank-assignment algorithm terminates on them rather than looping, though a diagram with many cycles will look messier since rank order stops being a clean single flow direction.
+`type` drives both the connector's color/style and whether a legend renders — see the connection type table in `SKILL.md`. Cycles are fine: a loop starts at the node nothing else leads into, or at its first entry in `nodes`, and the connection that closes it is routed back around the diagram. Zones that connect in both directions form a loop too, so one of those connections runs backwards even when no single node repeats.
 
 ## Compare two specifications
 
@@ -109,7 +109,7 @@ Verification uses only direct local Git object reads. It neither copies source b
 
 ## What the renderer computes for you (don't set these)
 
-There is deliberately no `x`, `y`, `width`, or `height` field anywhere in the spec. Layout — which rank each node lands in, its order within that rank, zone bounding boxes, connector routing and bend points — is entirely computed by the deterministic `pipeline.py` composition of layout and routing modules (rank assignment → crossing-minimizing ordering → position assignment → zone bbox union → orthogonal routing). This is a deliberate design choice: prior art in this space asks the model to compute pixel coordinates by hand and self-check them against a long list of prose rules ("no edge crosses an unrelated icon," "align nodes so edges are straight"). That's fragile. Author the graph structure; let the code place it.
+There is deliberately no `x`, `y`, `width`, or `height` field anywhere in the spec. Layout — node positions, zone boxes, connector routes and label positions — is computed by the pinned ELK layered algorithm (`engine/elk.py`), so the same spec always produces the same drawing. This is a deliberate design choice: prior art in this space asks the model to compute pixel coordinates by hand and self-check them against a long list of prose rules ("no edge crosses an unrelated icon," "align nodes so edges are straight"). That's fragile. Author the graph structure; let the code place it.
 
 ## Minimal valid spec
 

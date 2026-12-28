@@ -62,6 +62,8 @@ def check_name(diagnostic: Diagnostic) -> str:
         return "ambiguous-corridor"
     if code == "composition/label-route-clearance":
         return "label-route-clearance"
+    if code.startswith("engine/"):
+        return "layout"
     if code.startswith("icon/"):
         return "icons"
     return "editability"

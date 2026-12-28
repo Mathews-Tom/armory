@@ -2,7 +2,7 @@
 name: architecture-diagram
 description: 'Generate architecture diagrams as fully editable SVG with native AWS, Azure, and GCP icons for cloud diagrams, or hand-drawn generic icons for everything else. Optionally deliver a self-contained editable draw.io mxGraph companion. Deterministic layout computes zone nesting and orthogonal routing instead of hand-placed coordinates. Triggers on: "architecture diagram", "infra diagram", "system diagram", "deployment diagram", "topology diagram", "draw architecture", "AWS diagram", "Azure diagram", "GCP diagram", "cloud infrastructure diagram", "VPC diagram", "draw my AWS setup". Use when a user wants a static architecture diagram they can still edit afterward in Figma, Illustrator, Inkscape, or draw.io. NOT for architecture reviews, use architecture-reviewer.'
 metadata:
-  version: 2.5.0
+  version: 3.0.0
   category: visualization
   tags: [architecture, diagram, svg, aws, azure, gcp, cloud, icons]
   difficulty: intermediate
@@ -32,6 +32,13 @@ Produces standalone, fully editable `.svg` files: real inlined vector icons (AWS
 Run the following commands from this skill directory (`skills/architecture-diagram` in a checkout).
 
 - `python3` with `pyyaml` installed (`uv run --with pyyaml python3 -m engine ...` if not already available).
+- **Node.js** on `PATH`, for layout. Layout uses the ELK engine (`elkjs`, one pinned file). Install it once per machine:
+
+  ```bash
+  python3 -m engine.fetch_layout    # ~1.6 MB, no npm needed
+  ```
+
+  The download is checked against a pinned digest and kept in `~/.cache/armory/layout-engine` (or under `$XDG_CACHE_HOME`). It is verified again on every run, and rendering never uses the network.
 - **Cloud-provider icons need a one-time, per-machine network fetch.** Icons are never bundled in this skill; their providers publish diagram-use terms, so `architecture-diagram` records each provider's source and terms in the local cache rather than redistributing icon assets. The first time a diagram needs a given provider's icons, run:
 
   ```bash
@@ -47,7 +54,7 @@ Run the following commands from this skill directory (`skills/architecture-diagr
 
 1. **Parse** the user's request: components (with descriptions), containment hierarchy (zones — VPC/Region/Resource Group/Subnet), connections (with semantic types if specified), and cloud provider(s).
 2. **Resolve services to icons.** For each cloud component, read `references/services-aws.yaml`, `references/services-azure.yaml`, or `references/services-gcp.yaml` (whichever matches its provider) — or `references/icons-generic.md` for non-cloud — and note the exact slug to use as that node's `service` field. If a service genuinely has no icon in that provider's set (documented per-provider in each table), either pick the closest sibling category or leave `service` unset — the renderer falls back to a labeled placeholder rather than a wrong icon.
-3. **Ensure the icon cache is warm** for every provider used (see Prerequisites). Skip this for `provider: generic`.
+3. **Ensure the layout engine is installed, and the icon cache is warm** for every provider used (see Prerequisites). `provider: generic` needs no icon cache.
 4. **Author the spec** — a small YAML file per `references/spec-format.md`: `title`, `direction` (`LR`/`TB`), `zones` (with `parent` for nesting), `nodes` (`id`, `label`, `service`, `zone`, `color`), `edges` (`id`, `from`, `to`, `label`, `type`).
 5. **Validate without writing an artifact:**
    ```bash
@@ -246,9 +253,10 @@ Every finding is a coded diagnostic carrying `code`, `severity`, `message`, `sub
 |---|---|---|
 | `spec/*` | The spec is unanswerable: no nodes, duplicate or missing ids, unknown zone/parent/edge endpoint, zone cycle, empty zone | Each diagnostic's `supported_fixes` names the field to change |
 | `icon/not-found` | The `service` slug is absent from that provider's cache, or the cache was never fetched | Use the exact slug from that provider's reference service map, or run `fetch_icons.py --provider <name>`; drop `service` to take the labeled placeholder deliberately |
-| `layout/node-overlap` | Two node boxes collide | Separate the nodes across ranks, or remove the duplicate |
-| `layout/zone-overlap` | Two unrelated zone boxes collide because their member nodes are interleaved | List each zone's members contiguously in `nodes`, or fix the `zone` assignments |
-| `layout/foreign-node-in-zone` | A node lands inside the box of a zone it does not belong to (blocking) | Set the node's `zone` if it belongs inside; otherwise connect it so it ranks before or after the zone's members |
+| `engine/node-missing` | No `node` command on `PATH` | Install Node.js |
+| `engine/not-installed` | The pinned layout engine is missing or does not match its digest | Run `python3 -m engine.fetch_layout` |
+| `engine/layout-failed` | The layout engine rejected the diagram or exceeded 60 seconds | Split the diagram into smaller ones |
+| `layout/node-overlap`, `layout/zone-overlap`, `layout/foreign-node-in-zone` | Boxes collide, or a node lands inside a zone it does not belong to | Layout bug: the layout engine keeps these apart. Check that ids are unique, then report it |
 | `layout/label-node-overlap` | A node covers an edge label, so the label cannot be read (blocking) | Shorten the edge label, or split the relationship through an intermediate node |
 | `composition/label-collision` | An edge label has no clear position and is drawn over another label or a zone's border or title | Shorten the label, or merge parallel or opposite connections that say the same thing |
 | `layout/label-overflow` | A `label` or `sublabel` cannot fit in its node box at the hard 6px minimum (blocking) | Shorten it, or move detail into `sublabel` |
@@ -279,6 +287,8 @@ Report the SVG path, requested draw.io companion path, and any warning-severity 
 | `engine/__main__.py` | `python3 -m engine` entry point for validate, deliver, and compare. |
 | `engine/pipeline.py` | Deterministic spec → SVG composition and render result. |
 | `engine/commands.py` | Validation, delivery, comparison receipts, staging, and CLI dispatch. |
+| `engine/elk.py`, `engine/elk_runner.js` | Spec → ELK graph → node, zone, and route geometry, through Node.js. |
+| `engine/fetch_layout.py` | Layout-engine installer; invoke with `python3 -m engine.fetch_layout`. |
 | `engine/fetch_icons.py` | Local icon-cache builder; invoke with `python3 -m engine.fetch_icons`. |
 | `engine/stencil2svg.py` | AWS/GCP stencil-to-SVG converter — internal. |
 | `engine/svg_inline.py` | Azure real-SVG inliner/namespacer — internal. |

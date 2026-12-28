@@ -5,6 +5,8 @@ from __future__ import annotations
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
+import pytest
+
 from engine.drawio import emit_drawio
 from engine.icons import IconRef
 from engine.pipeline import render
@@ -120,6 +122,28 @@ def test_projected_references_are_resolvable_and_routes_are_retained() -> None:
     assert [
         (float(point.attrib["x"]), float(point.attrib["y"])) for point in points
     ] == list(expected)
+
+
+def test_parallel_lines_keep_their_own_attachment_points() -> None:
+    spec = load_spec(
+        "nodes:\n  - id: a\n  - id: b\n"
+        "edges:\n  - {id: get, from: a, to: b}\n  - {id: set, from: a, to: b}\n"
+    )
+    result = render(spec, _icon_lookup)
+
+    cells = _cells(emit_drawio(spec, result))
+
+    for index, name in enumerate(("get", "set")):
+        style = dict(
+            part.split("=", 1)
+            for part in cells[f"edge-{name}-{index}"].attrib["style"].split(";")
+            if part
+        )
+        box = result.node_boxes["a"]
+        x, y = result.routed_edges[index].points[0]
+        assert box.x + float(style["exitX"]) * box.w == pytest.approx(x, abs=0.1)
+        assert box.y + float(style["exitY"]) * box.h == pytest.approx(y, abs=0.1)
+    assert result.routed_edges[0].points[0] != result.routed_edges[1].points[0]
 
 
 def test_projection_is_deterministic_and_self_contained() -> None:

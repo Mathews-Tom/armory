@@ -35,6 +35,7 @@ Tools, libraries, and projects that armory packages wrap, depend on, or were ins
 | **KaTeX**                                | [KaTeX/KaTeX](https://github.com/KaTeX/KaTeX)                                                                 | MIT                       | `md-to-pdf`                          |
 | **Mermaid**                              | [mermaid-js/mermaid](https://github.com/mermaid-js/mermaid)                                                   | MIT                       | `md-to-pdf`                          |
 | **draw.io** (jgraph)                     | [jgraph/drawio](https://github.com/jgraph/drawio)                                                             | Apache-2.0                | `architecture-diagram` (icon geometry, fetched at runtime — see Vendoring Records) |
+| **elkjs** (kieler)                       | [kieler/elkjs](https://github.com/kieler/elkjs)                                                              | EPL-2.0 or GPL-3.0-or-later | `architecture-diagram` (layout engine, fetched at runtime — see Vendoring Records) |
 | **Playwright** (Microsoft)               | [microsoft/playwright](https://github.com/microsoft/playwright)                                               | Apache-2.0                | `qa-systematic`                      |
 | **Marp** (marp-team)                     | [marp-team/marpit](https://github.com/marp-team/marpit) · [marp-team/marp-core](https://github.com/marp-team/marp-core) · [marp-team/marp-cli](https://github.com/marp-team/marp-cli) | MIT                       | `marp-slides`                        |
 | **Revkit** | [Mathews-Tom/revkit](https://github.com/Mathews-Tom/revkit) | Apache-2.0 | `revkit` |
@@ -178,6 +179,12 @@ A third-party redistribution of an English distillation of that course exists at
 Kosha's pre-registered real-model Gate-0 evaluation is also cited, as a measured finding rather than a claim: an LLM-adjudicated dedup-and-contradiction loop trailed a prompt-only baseline by 0.28–0.33 on detection and safety across every provider cell tested (108 held-out contradictions, 2 embedding × 2 generation models). `kg-builder` uses this to require that any model adjudicator be measured against a prompt-only baseline before it is trusted. Kosha's governance guarantee held under the same evaluation; its decision-quality claim did not, and the skill states the distinction.
 
 **Re-sync policy:** Neither upstream is vendored, so there is nothing to diff. Revisit the Kosha citation if a later pre-registered Gate-0 run records a GO verdict, and revisit the OKF question separately — OKF bundles are linked Markdown documents with untyped links, not typed property graphs, so they are out of scope for this skill.
+
+### elkjs layout engine — used by `architecture-diagram`
+
+**Source:** [elkjs](https://www.npmjs.com/package/elkjs) 0.12.2 from the npm registry, used under EPL-2.0.
+
+**Not vendored — no elkjs code is copied into this repository.** `engine/fetch_layout.py` downloads the pinned npm archive on request, checks its SHA-512 digest, and keeps the unmodified `elk.bundled.js` and its license in a user-local cache. `engine/elk.py` checks the bundle's SHA-256 digest before every run and refuses anything else. A version bump changes the three constants in `engine/fetch_layout.py`.
 
 ### draw.io icon geometry and provider icon terms — used by `architecture-diagram`
 

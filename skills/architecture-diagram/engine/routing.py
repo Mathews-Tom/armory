@@ -1,7 +1,8 @@
-"""Deterministic orthogonal routing with distinct visible-icon ports."""
+"""Route cleanup and edge-label placement on top of the computed layout."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -10,7 +11,6 @@ from .layout import (
     SOURCE_BADGE_FONT_SIZE,
     SOURCE_BADGE_LINE_H,
     Box,
-    icon_box,
     node_ink_boxes,
     source_badge_text,
     text_width,
@@ -18,15 +18,15 @@ from .layout import (
 )
 from .model import Edge, Spec
 
-PORT_GUTTER = 16.0
+PORT_GUTTER = 8.0
 PORT_MAX_SPACING = 14.0
-FACING_PORT_ALIGNMENT_DELTA = 16.0
-ROUTE_ENDPOINT_STUB = 24.0
-ROUTE_CHANNEL_HALF_SPREAD = 16.0
+MIN_PORT_GAP = 10.0
 ARROW_HEAD_LENGTH = 6.0
 MIN_INTERIOR_ROUTE_SEGMENT = 16.0
 LABEL_ROUTE_CLEARANCE = 4.0
 LABEL_ROUTE_GAP = 6.0
+
+Point = tuple[float, float]
 
 
 @dataclass
@@ -41,6 +41,108 @@ class RoutedEdge:
         return " ".join(
             [f"M{start[0]:g},{start[1]:g}"] + [f"L{x:g},{y:g}" for x, y in rest]
         )
+
+
+def _route_lines(points: list[Point]) -> list[tuple[bool, float]]:
+    """Reduce a route to alternating (is_horizontal, coordinate) lines."""
+    lines: list[tuple[bool, float]] = []
+    for (x0, y0), (x1, y1) in pairwise(points):
+        if (x0, y0) == (x1, y1):
+            continue
+        horizontal = abs(x1 - x0) >= abs(y1 - y0)
+        if not lines or lines[-1][0] != horizontal:
+            lines.append((horizontal, y0 if horizontal else x0))
+    if len(lines) > 1:
+        # Rounding can leave the last leg a pixel off its endpoint.
+        horizontal = lines[-1][0]
+        lines[-1] = (horizontal, points[-1][1] if horizontal else points[-1][0])
+    return lines
+
+
+@dataclass(frozen=True)
+class PortSide:
+    """The stretch of one icon side a route may attach to."""
+
+    low: float
+    high: float
+    taken: tuple[float, ...]
+
+    def accepts(self, axis: float) -> bool:
+        return self.low <= axis <= self.high and all(
+            abs(axis - other) >= MIN_PORT_GAP for other in self.taken
+        )
+
+
+def _build_route(
+    points: list[Point], lines: list[tuple[bool, float]]
+) -> tuple[Point, ...]:
+    def on_line(point: Point, line: tuple[bool, float]) -> Point:
+        horizontal, axis = line
+        return (point[0], axis) if horizontal else (axis, point[1])
+
+    route = [on_line(points[0], lines[0])]
+    for (is_horizontal, first), (_, second) in pairwise(lines):
+        route.append((second, first) if is_horizontal else (first, second))
+    route.append(on_line(points[-1], lines[-1]))
+    return tuple(route)
+
+
+def _runs_along(route: tuple[Point, ...], other: Sequence[Point]) -> bool:
+    """Check whether two routes share a stretch closer than one arrowhead."""
+    for start, end in pairwise(route):
+        for other_start, other_end in pairwise(other):
+            axis = 0 if start[0] == end[0] else 1
+            if axis != (0 if other_start[0] == other_end[0] else 1):
+                continue
+            low = max(
+                min(start[1 - axis], end[1 - axis]),
+                min(other_start[1 - axis], other_end[1 - axis]),
+            )
+            high = min(
+                max(start[1 - axis], end[1 - axis]),
+                max(other_start[1 - axis], other_end[1 - axis]),
+            )
+            if high > low and abs(start[axis] - other_start[axis]) < MIN_PORT_GAP:
+                return True
+    return False
+
+
+def straighten_route(
+    points: list[Point],
+    start_side: PortSide,
+    end_side: PortSide,
+    others: Sequence[Sequence[Point]],
+) -> tuple[Point, ...]:
+    """Return an orthogonal route without steps too short to read as turns.
+
+    A step stays when removing it would take a line end off its icon, or bring
+    the route alongside another one.
+    """
+    lines = _route_lines(points)
+    already_close = [
+        other for other in others if _runs_along(_build_route(points, lines), other)
+    ]
+    others = [other for other in others if other not in already_close]
+    index = 1
+    while index < len(lines) - 1:
+        before, after = lines[index - 1], lines[index + 1]
+        from_start, to_end = index == 1, index == len(lines) - 2
+        choices = []
+        if abs(before[1] - after[1]) < MIN_INTERIOR_ROUTE_SEGMENT:
+            if not from_start or start_side.accepts(after[1]):
+                choices.append(after)
+            if not to_end or end_side.accepts(before[1]):
+                choices.append(before)
+        for merged in choices:
+            candidate = [*lines[: index - 1], merged, *lines[index + 2 :]]
+            route = _build_route(points, candidate)
+            if not any(_runs_along(route, other) for other in others):
+                lines = candidate
+                index = 1
+                break
+        else:
+            index += 1
+    return _build_route(points, lines)
 
 
 def edge_label_box(routed: RoutedEdge) -> Box:
@@ -64,18 +166,25 @@ def segment_box(start: tuple[float, float], end: tuple[float, float]) -> Box:
     )
 
 
-def edge_text_box(routed: RoutedEdge) -> Box | None:
-    """Return the area of an edge's label and the source badge below it."""
-    edge = routed.edge
+def edge_text_size(edge: Edge) -> tuple[float, float] | None:
+    """Return the size of an edge's label and the source badge below it."""
     if not edge.label and not edge.sources:
         return None
-    x, baseline = routed.label_pos
     label_w = text_width(edge.label, EDGE_LABEL_FONT_SIZE)
     if not edge.sources:
-        return Box(x, baseline - EDGE_LABEL_FONT_SIZE, label_w, EDGE_LABEL_FONT_SIZE)
+        return label_w, EDGE_LABEL_FONT_SIZE
     badge_w = text_width(source_badge_text(edge.sources), SOURCE_BADGE_FONT_SIZE)
     height = EDGE_LABEL_FONT_SIZE + (SOURCE_BADGE_LINE_H if edge.label else 0)
-    return Box(x, baseline - EDGE_LABEL_FONT_SIZE, max(label_w, badge_w), height)
+    return max(label_w, badge_w), height
+
+
+def edge_text_box(routed: RoutedEdge) -> Box | None:
+    """Return the area an edge's label and source badge occupy."""
+    size = edge_text_size(routed.edge)
+    if size is None:
+        return None
+    x, baseline = routed.label_pos
+    return Box(x, baseline - EDGE_LABEL_FONT_SIZE, *size)
 
 
 def _label_candidates(
@@ -117,13 +226,13 @@ def zone_border_boxes(box: Box) -> list[Box]:
     ]
 
 
-def _place_labels(
+def place_labels(
     spec: Spec,
     node_boxes: dict[str, Box],
     zone_boxes: dict[str, Box],
     routed_edges: list[RoutedEdge],
 ) -> None:
-    """Move each label to the first position clear of everything already drawn.
+    """Keep each label's computed position, or move it to the first clear one.
 
     A label with no clear position keeps the first one; the label checks in
     `geometry_checks` then report what it collides with.
@@ -145,7 +254,7 @@ def _place_labels(
         text = edge_text_box(routed)
         if text is None:
             continue
-        candidates = _label_candidates(routed.points, text)
+        candidates = [routed.label_pos, *_label_candidates(routed.points, text)]
         for candidate in candidates:
             routed.label_pos = candidate
             text = edge_text_box(routed)
@@ -161,213 +270,3 @@ def _place_labels(
             text = edge_text_box(routed)
             assert text is not None
         ink.append(text)
-
-
-def _centered_offsets(count: int, maximum: float) -> list[float]:
-    if count == 1:
-        return [0.0]
-    spacing = min(maximum, 2 * maximum / (count - 1))
-    return [spacing * (index - (count - 1) / 2) for index in range(count)]
-
-
-def _dedupe_route_points(
-    points: list[tuple[float, float]],
-) -> tuple[tuple[float, float], ...]:
-    """Remove zero-length or straight-through turns before measuring rhythm."""
-    deduped: list[tuple[float, float]] = []
-    for point in points:
-        if not deduped or point != deduped[-1]:
-            deduped.append(point)
-
-    changed = True
-    while changed:
-        changed = False
-        kept = [deduped[0]]
-        for index, point in enumerate(deduped[1:-1], start=1):
-            previous = kept[-1]
-            following = deduped[index + 1]
-            if (previous[0] == point[0] == following[0]) or (
-                previous[1] == point[1] == following[1]
-            ):
-                changed = True
-                continue
-            kept.append(point)
-        kept.append(deduped[-1])
-        deduped = kept
-    return tuple(deduped)
-
-
-def _edge_sort_key(
-    spec: Spec,
-    node_boxes: dict[str, Box],
-    edge_index: int,
-    source_endpoint: bool,
-) -> tuple[float, str, str, str, str]:
-    edge = spec.edges[edge_index]
-    counterpart_id = edge.dst if source_endpoint else edge.src
-    counterpart = icon_box(node_boxes[counterpart_id])
-    counterpart_center = (
-        counterpart.x + counterpart.w / 2
-        if spec.direction == "TB"
-        else counterpart.y + counterpart.h / 2
-    )
-    return (counterpart_center, counterpart_id, edge.src, edge.dst, edge.label)
-
-
-def _port_axes(
-    spec: Spec, node_boxes: dict[str, Box]
-) -> tuple[
-    dict[tuple[int, bool], float], dict[tuple[str, str], list[tuple[int, bool]]]
-]:
-    """Allocate distinct attachment points on each used icon side."""
-    groups: dict[tuple[str, str], list[tuple[int, bool]]] = {}
-    source_side, destination_side = (
-        ("bottom", "top") if spec.direction == "TB" else ("right", "left")
-    )
-    for index, edge in enumerate(spec.edges):
-        groups.setdefault((edge.src, source_side), []).append((index, True))
-        groups.setdefault((edge.dst, destination_side), []).append((index, False))
-
-    axes: dict[tuple[int, bool], float] = {}
-    for (node_id, side), endpoints in groups.items():
-        icon = icon_box(node_boxes[node_id])
-        extent = icon.w if side in ("top", "bottom") else icon.h
-        usable = max(0.0, extent - 2 * PORT_GUTTER)
-        ordered = sorted(
-            endpoints,
-            key=lambda endpoint: _edge_sort_key(
-                spec, node_boxes, endpoint[0], endpoint[1]
-            ),
-        )
-        if len(ordered) == 1:
-            offsets = [0.0]
-        else:
-            spacing = min(PORT_MAX_SPACING, usable / (len(ordered) - 1))
-            offsets = [
-                spacing * (index - (len(ordered) - 1) / 2)
-                for index in range(len(ordered))
-            ]
-        center = (
-            icon.x + icon.w / 2 if side in ("top", "bottom") else icon.y + icon.h / 2
-        )
-        for endpoint, offset in zip(ordered, offsets, strict=True):
-            axes[endpoint] = center + offset
-    return axes, groups
-
-
-def _route_points(
-    source: tuple[float, float],
-    destination: tuple[float, float],
-    direction: str,
-    channel_offset: float,
-) -> tuple[tuple[float, float], ...]:
-    sx, sy = source
-    dx, dy = destination
-    if direction == "TB":
-        if sx == dx:
-            return ((sx, sy), (dx, dy - ARROW_HEAD_LENGTH))
-        channel = sy + ROUTE_ENDPOINT_STUB + channel_offset
-        if abs(sx - dx) < MIN_INTERIOR_ROUTE_SEGMENT:
-            bridge_x = (
-                sx - MIN_INTERIOR_ROUTE_SEGMENT
-                if dx >= sx
-                else sx + MIN_INTERIOR_ROUTE_SEGMENT
-            )
-            return _dedupe_route_points(
-                [
-                    (sx, sy),
-                    (sx, channel),
-                    (bridge_x, channel),
-                    (bridge_x, channel + ROUTE_CHANNEL_HALF_SPREAD),
-                    (dx, channel + ROUTE_CHANNEL_HALF_SPREAD),
-                    (dx, dy - ARROW_HEAD_LENGTH),
-                ]
-            )
-        return _dedupe_route_points(
-            [(sx, sy), (sx, channel), (dx, channel), (dx, dy - ARROW_HEAD_LENGTH)]
-        )
-    if sy == dy:
-        return ((sx, sy), (dx - ARROW_HEAD_LENGTH, dy))
-    channel = sx + ROUTE_ENDPOINT_STUB + channel_offset
-    if abs(sy - dy) < MIN_INTERIOR_ROUTE_SEGMENT:
-        bridge_y = (
-            sy - MIN_INTERIOR_ROUTE_SEGMENT
-            if dy >= sy
-            else sy + MIN_INTERIOR_ROUTE_SEGMENT
-        )
-        return _dedupe_route_points(
-            [
-                (sx, sy),
-                (channel, sy),
-                (channel, bridge_y),
-                (channel + ROUTE_CHANNEL_HALF_SPREAD, bridge_y),
-                (channel + ROUTE_CHANNEL_HALF_SPREAD, dy),
-                (dx - ARROW_HEAD_LENGTH, dy),
-            ]
-        )
-    return _dedupe_route_points(
-        [(sx, sy), (channel, sy), (channel, dy), (dx - ARROW_HEAD_LENGTH, dy)]
-    )
-
-
-def route_edges(
-    spec: Spec, node_boxes: dict[str, Box], zone_boxes: dict[str, Box]
-) -> list[RoutedEdge]:
-    """Spread shared ports and use bounded channels in the layout gaps."""
-    axes, groups = _port_axes(spec, node_boxes)
-    source_side, destination_side = (
-        ("bottom", "top") if spec.direction == "TB" else ("right", "left")
-    )
-    source_axes = {index: axes[index, True] for index in range(len(spec.edges))}
-    destination_axes = {index: axes[index, False] for index in range(len(spec.edges))}
-
-    for index, edge in enumerate(spec.edges):
-        source_shared = len(groups[edge.src, source_side]) > 1
-        destination_shared = len(groups[edge.dst, destination_side]) > 1
-        if (
-            not source_shared
-            and not destination_shared
-            and abs(source_axes[index] - destination_axes[index])
-            <= FACING_PORT_ALIGNMENT_DELTA
-        ):
-            merged_axis = (source_axes[index] + destination_axes[index]) / 2
-            source_axes[index] = merged_axis
-            destination_axes[index] = merged_axis
-
-    corridors: dict[tuple[float, str], list[int]] = {}
-    for index, edge in enumerate(spec.edges):
-        source = icon_box(node_boxes[edge.src])
-        source_axis, destination_axis = source_axes[index], destination_axes[index]
-        if abs(source_axis - destination_axis) < 1:
-            continue
-        key = (source.y2, "h") if spec.direction == "TB" else (source.x2, "v")
-        corridors.setdefault(key, []).append(index)
-
-    channel_offsets: dict[int, float] = {}
-    for indices in corridors.values():
-        ordered = sorted(
-            indices, key=lambda index: _edge_sort_key(spec, node_boxes, index, True)
-        )
-        for index, offset in zip(
-            ordered,
-            _centered_offsets(len(ordered), ROUTE_CHANNEL_HALF_SPREAD),
-            strict=True,
-        ):
-            channel_offsets[index] = offset
-
-    routed: list[RoutedEdge] = []
-    for index, edge in enumerate(spec.edges):
-        source = icon_box(node_boxes[edge.src])
-        destination = icon_box(node_boxes[edge.dst])
-        if spec.direction == "TB":
-            start = (source_axes[index], source.y2)
-            end = (destination_axes[index], destination.y)
-        else:
-            start = (source.x2, source_axes[index])
-            end = (destination.x, destination_axes[index])
-        points = _route_points(
-            start, end, spec.direction, channel_offsets.get(index, 0.0)
-        )
-        routed.append(RoutedEdge(edge=edge, points=points, label_pos=points[0]))
-    _place_labels(spec, node_boxes, zone_boxes, routed)
-    return routed
