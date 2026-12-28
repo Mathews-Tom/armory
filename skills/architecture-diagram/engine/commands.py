@@ -23,7 +23,6 @@ from .diagnostics import (
 from .evidence import sidecar_bytes
 from .evidence import summary as evidence_summary
 from .evidence import verify_sources
-from .geometry_checks import edge_label_box
 from .icons import (
     BundledGenericIconLookup,
     CacheIconLookup,
@@ -34,6 +33,7 @@ from .layout import box_evidence
 from .model import Spec
 from .receipts import comparison_receipt, receipt as build_receipt, sha256
 from .pipeline import RenderResult, render
+from .routing import edge_label_box
 from .spec import SpecError, load_spec
 
 

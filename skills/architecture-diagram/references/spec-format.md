@@ -127,5 +127,5 @@ This is a complete, valid spec — `title` and `direction` fall back to their de
 
 `commands.py` distinguishes two severities, both printed to stderr:
 
-- **`error:`** — the spec itself is invalid (missing required field, duplicate id, edge/zone reference to a nonexistent id, empty zone, zone cycle). The render does not happen; exit code 1. Fix the spec.
-- **`warning:`** — the spec parsed fine and a diagram was produced, but something in it needs attention (missing icon, overflowing label, overlapping zone boxes). Exit code 0 unless the warning is specifically an editability violation (which should never happen — see `references/editability.md`). Read every warning; don't treat "it produced a file" as "it's done."
+- **`error:`** — the spec itself is invalid (missing required field, duplicate id, edge/zone reference to a nonexistent id, empty zone, zone cycle), or the drawing would misstate it: an unresolved icon slug, overlapping node or zone boxes, a node drawn inside a zone it does not belong to, or a label that does not fit or is covered by a node. Nothing is delivered; exit code 1. Fix the spec.
+- **`warning:`** — the spec parsed fine and a diagram was produced, but something in it needs attention (a route crossing another route or running past an unrelated node, or a label too close to a line). Exit code 0 under `--quality standard`; `--quality showcase` turns these into errors. Read every warning; don't treat "it produced a file" as "it's done."

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import hypot
 
-from .model import Spec
+from .model import Edge, Node, Spec, Zone
 from .spec import _spec_error
 
 ICON = 64
@@ -18,6 +19,7 @@ ZONE_PAD = 22
 ZONE_LABEL_H = 26
 
 EDGE_LABEL_FONT_SIZE = 10.0
+ZONE_TITLE_FONT_SIZE = 11.0
 NODE_LABEL_FONT_SIZE = 12.0
 NODE_SUBLABEL_FONT_SIZE = 10.5
 NODE_TEXT_PADDING = 8.0
@@ -25,6 +27,7 @@ MIN_NODE_TEXT_FONT_SIZE = 6.0
 
 _NARROW = set("iIl.,:;'|!")
 _WIDE = set("MWm@%")
+_CAPITAL_WIDTH = 0.68
 
 
 def text_width(text: str, font_size: float) -> float:
@@ -35,6 +38,8 @@ def text_width(text: str, font_size: float) -> float:
             total += 0.32
         elif character in _WIDE:
             total += 0.82
+        elif character.isupper():
+            total += _CAPITAL_WIDTH
         else:
             total += 0.56
     return total * font_size
@@ -55,6 +60,12 @@ class Box:
     def y2(self) -> float:
         return self.y + self.h
 
+    def gap_to(self, other: Box) -> float:
+        """Return the shortest distance between two boxes, or 0 when they touch."""
+        horizontal = max(self.x - other.x2, other.x - self.x2, 0.0)
+        vertical = max(self.y - other.y2, other.y - self.y2, 0.0)
+        return hypot(horizontal, vertical)
+
     def overlaps(self, other: Box) -> bool:
         return (
             self.x < other.x2
@@ -74,12 +85,70 @@ def icon_box(box: Box) -> Box:
     return Box(box.x + (NODE_W - ICON) / 2, box.y, ICON, ICON)
 
 
+def node_ink_boxes(node: Node, box: Box) -> tuple[Box, Box]:
+    """Return the painted icon square and the text block beneath it."""
+    text_w = min(
+        box.w,
+        max(
+            text_width(node.label, NODE_LABEL_FONT_SIZE),
+            text_width(node.sublabel, NODE_SUBLABEL_FONT_SIZE),
+        ),
+    )
+    text_h = 30.0 if node.sublabel else 15.0
+    text = Box(box.x + (box.w - text_w) / 2, box.y + ICON + 7, text_w, text_h)
+    return icon_box(box), text
+
+
+def zone_title_box(zone: Zone, box: Box) -> Box:
+    """Return the text mask of a zone's title inside its top-left corner."""
+    return Box(
+        box.x + 12,
+        box.y + 18 - ZONE_TITLE_FONT_SIZE,
+        text_width(zone.label, ZONE_TITLE_FONT_SIZE),
+        ZONE_TITLE_FONT_SIZE,
+    )
+
+
+def _forward_edges(spec: Spec) -> list[Edge]:
+    """Drop the edges that close a loop, following authored node order."""
+    outgoing: dict[str, list[tuple[int, str]]] = {node.id: [] for node in spec.nodes}
+    has_incoming = set()
+    for index, edge in enumerate(spec.edges):
+        outgoing[edge.src].append((index, edge.dst))
+        if edge.src != edge.dst:
+            has_incoming.add(edge.dst)
+
+    closing: set[int] = set()
+    finished: set[str] = set()
+    roots = [node.id for node in spec.nodes if node.id not in has_incoming]
+    for root in [*roots, *(node.id for node in spec.nodes)]:
+        if root in finished:
+            continue
+        active = {root}
+        stack = [(root, iter(outgoing[root]))]
+        while stack:
+            node_id, successors = stack[-1]
+            for index, successor in successors:
+                if successor in active:
+                    closing.add(index)
+                elif successor not in finished:
+                    active.add(successor)
+                    stack.append((successor, iter(outgoing[successor])))
+                    break
+            else:
+                stack.pop()
+                active.discard(node_id)
+                finished.add(node_id)
+    return [edge for index, edge in enumerate(spec.edges) if index not in closing]
+
+
 def assign_ranks(spec: Spec) -> dict[str, int]:
-    """Compute bounded longest-path layers without hanging on graph cycles."""
+    """Compute longest-path layers over the edges that do not close a loop."""
+    edges = _forward_edges(spec)
     rank = {node.id: 0 for node in spec.nodes}
-    for _ in range(len(spec.nodes) + 1):
+    for _ in spec.nodes:
         changed = False
-        for edge in spec.edges:
+        for edge in edges:
             if rank[edge.dst] < rank[edge.src] + 1:
                 rank[edge.dst] = rank[edge.src] + 1
                 changed = True

@@ -14,13 +14,14 @@ from .layout import (
     NODE_SUBLABEL_FONT_SIZE,
     NODE_TEXT_PADDING,
     NODE_W,
+    ZONE_TITLE_FONT_SIZE,
     Box,
     icon_box,
     text_width,
     zone_ancestors,
 )
 from .model import Node, Spec, Zone
-from .routing import RoutedEdge
+from .routing import RoutedEdge, edge_label_box
 
 EDGE_COLORS = {
     "realtime": "#2563EB",
@@ -180,15 +181,19 @@ def _zone_svg(zone: Zone, box: Box) -> str:
         f'<g id="zone-{_escape(zone.id)}">'
         f'<rect x="{box.x:g}" y="{box.y:g}" width="{box.w:g}" height="{box.h:g}" rx="8" '
         f'fill="none" stroke="#8C4FFF" stroke-width="1.5" stroke-dasharray="6 4"/>'
-        f'<text x="{box.x + 12:g}" y="{box.y + 18:g}" font-size="11" font-weight="600" fill="#8C4FFF">{_escape(zone.label)}</text>'
+        f'<text x="{box.x + 12:g}" y="{box.y + 18:g}" font-size="{ZONE_TITLE_FONT_SIZE:g}" font-weight="600" fill="#8C4FFF">{_escape(zone.label)}</text>'
         "</g>"
     )
+
+
+def _dash_attribute(edge_type: str) -> str:
+    return ' stroke-dasharray="6 4"' if edge_type == "batch" else ""
 
 
 def _edge_svg(routed: RoutedEdge, source_badges: bool) -> str:
     edge = routed.edge
     color = EDGE_COLORS.get(edge.type, EDGE_COLORS["default"])
-    dash = ' stroke-dasharray="6 4"' if edge.type == "batch" else ""
+    dash = _dash_attribute(edge.type)
     marker = f'marker-end="url(#arrow-{edge.type})"'
     source_ids = edge.sources if source_badges else ()
     parts = [
@@ -214,7 +219,7 @@ def _legend_svg(edge_types: set[str], x: float, y: float) -> str:
         color = EDGE_COLORS.get(edge_type, EDGE_COLORS["default"])
         label_y = y + index * 18
         parts.append(
-            f'<line x1="{x:g}" y1="{label_y:g}" x2="{x + 24:g}" y2="{label_y:g}" stroke="{color}" stroke-width="2"/>'
+            f'<line x1="{x:g}" y1="{label_y:g}" x2="{x + 24:g}" y2="{label_y:g}" stroke="{color}" stroke-width="2"{_dash_attribute(edge_type)}/>'
         )
         parts.append(
             f'<text x="{x + 30:g}" y="{label_y + 4:g}" font-size="10" fill="#374151">{_escape(edge_type)}</text>'
@@ -234,7 +239,11 @@ def emit_svg(
 ) -> str:
     """Emit standalone editable SVG markup from computed layout and icons."""
     zone_by_id = {zone.id: zone for zone in spec.zones}
-    all_extents = [*node_boxes.values(), *zone_boxes.values()]
+    all_extents = [
+        *node_boxes.values(),
+        *zone_boxes.values(),
+        *(edge_label_box(routed) for routed in routed_edges if routed.edge.label),
+    ]
     width = max((box.x2 for box in all_extents), default=NODE_W) + MARGIN
     height = max((box.y2 for box in all_extents), default=NODE_H) + MARGIN
 

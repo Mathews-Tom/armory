@@ -39,9 +39,13 @@ def check_name(diagnostic: Diagnostic) -> str:
         return "spec"
     if code.startswith("profile/"):
         return "profile"
-    if code in ("layout/node-overlap", "layout/zone-overlap"):
+    if code in (
+        "layout/node-overlap",
+        "layout/zone-overlap",
+        "layout/foreign-node-in-zone",
+    ):
         return "layout"
-    if code == "layout/label-overflow":
+    if code in ("layout/label-overflow", "layout/label-node-overlap"):
         return "labels"
     if code.startswith("composition/micro-segment") or code.startswith(
         "composition/short-interior-segment"

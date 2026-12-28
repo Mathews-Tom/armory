@@ -3,8 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 
-from .layout import Box, icon_box
+from .layout import (
+    EDGE_LABEL_FONT_SIZE,
+    Box,
+    icon_box,
+    node_ink_boxes,
+    text_width,
+    zone_title_box,
+)
 from .model import Edge, Spec
 
 PORT_GUTTER = 16.0
@@ -14,6 +22,8 @@ ROUTE_ENDPOINT_STUB = 24.0
 ROUTE_CHANNEL_HALF_SPREAD = 16.0
 ARROW_HEAD_LENGTH = 6.0
 MIN_INTERIOR_ROUTE_SEGMENT = 16.0
+LABEL_ROUTE_CLEARANCE = 4.0
+LABEL_ROUTE_GAP = 6.0
 
 
 @dataclass
@@ -28,6 +38,100 @@ class RoutedEdge:
         return " ".join(
             [f"M{start[0]:g},{start[1]:g}"] + [f"L{x:g},{y:g}" for x, y in rest]
         )
+
+
+def edge_label_box(routed: RoutedEdge) -> Box:
+    """Return the text mask occupied by an emitted edge label."""
+    x, baseline = routed.label_pos
+    return Box(
+        x,
+        baseline - EDGE_LABEL_FONT_SIZE,
+        text_width(routed.edge.label, EDGE_LABEL_FONT_SIZE),
+        EDGE_LABEL_FONT_SIZE,
+    )
+
+
+def segment_box(start: tuple[float, float], end: tuple[float, float]) -> Box:
+    """Return the zero-thickness box covered by one orthogonal segment."""
+    return Box(
+        min(start[0], end[0]),
+        min(start[1], end[1]),
+        abs(end[0] - start[0]),
+        abs(end[1] - start[1]),
+    )
+
+
+def _label_candidates(
+    points: tuple[tuple[float, float], ...], width: float
+) -> list[tuple[float, float]]:
+    """List text origins beside the route, longest segment and midpoint first."""
+    segments = sorted(
+        pairwise(points),
+        key=lambda segment: (
+            -abs(segment[1][0] - segment[0][0]) - abs(segment[1][1] - segment[0][1])
+        ),
+    )
+    candidates = []
+    for (x0, y0), (x1, y1) in segments:
+        for fraction in (0.5, 0.25, 0.75):
+            x, y = x0 + (x1 - x0) * fraction, y0 + (y1 - y0) * fraction
+            if y0 == y1:
+                left = x - width / 2
+                candidates.append((left, y - LABEL_ROUTE_GAP))
+                candidates.append((left, y + LABEL_ROUTE_GAP + EDGE_LABEL_FONT_SIZE))
+            else:
+                baseline = y + EDGE_LABEL_FONT_SIZE / 2
+                candidates.append((x + LABEL_ROUTE_GAP, baseline))
+                candidates.append((x - LABEL_ROUTE_GAP - width, baseline))
+    return candidates
+
+
+def _zone_border_boxes(box: Box) -> list[Box]:
+    corners = [(box.x, box.y), (box.x2, box.y), (box.x2, box.y2), (box.x, box.y2)]
+    return [
+        segment_box(start, end)
+        for start, end in zip(corners, [*corners[1:], corners[0]], strict=True)
+    ]
+
+
+def _place_labels(
+    spec: Spec,
+    node_boxes: dict[str, Box],
+    zone_boxes: dict[str, Box],
+    routed_edges: list[RoutedEdge],
+) -> None:
+    """Move each label to the first position clear of everything already drawn."""
+    ink = [
+        box for node in spec.nodes for box in node_ink_boxes(node, node_boxes[node.id])
+    ]
+    lines = [
+        segment_box(start, end)
+        for routed in routed_edges
+        for start, end in pairwise(routed.points)
+    ]
+    for zone in spec.zones:
+        zone_box = zone_boxes[zone.id]
+        lines += _zone_border_boxes(zone_box)
+        ink.append(zone_title_box(zone, zone_box))
+    placed: list[Box] = []
+    for routed in routed_edges:
+        if not routed.edge.label:
+            continue
+        width = text_width(routed.edge.label, EDGE_LABEL_FONT_SIZE)
+        candidates = _label_candidates(routed.points, width)
+        for candidate in candidates:
+            routed.label_pos = candidate
+            label = edge_label_box(routed)
+            if (
+                label.x >= 0
+                and not any(label.overlaps(box) for box in ink)
+                and not any(label.overlaps(box) for box in placed)
+                and all(label.gap_to(line) >= LABEL_ROUTE_CLEARANCE for line in lines)
+            ):
+                break
+        else:
+            routed.label_pos = candidates[0]
+        placed.append(edge_label_box(routed))
 
 
 def _centered_offsets(count: int, maximum: float) -> list[float]:
@@ -177,7 +281,9 @@ def _route_points(
     )
 
 
-def route_edges(spec: Spec, node_boxes: dict[str, Box]) -> list[RoutedEdge]:
+def route_edges(
+    spec: Spec, node_boxes: dict[str, Box], zone_boxes: dict[str, Box]
+) -> list[RoutedEdge]:
     """Spread shared ports and use bounded channels in the layout gaps."""
     axes, groups = _port_axes(spec, node_boxes)
     source_side, destination_side = (
@@ -233,15 +339,6 @@ def route_edges(spec: Spec, node_boxes: dict[str, Box]) -> list[RoutedEdge]:
         points = _route_points(
             start, end, spec.direction, channel_offsets.get(index, 0.0)
         )
-        if spec.direction == "TB":
-            mx, my = (
-                (points[0][0] + points[-1][0]) / 2,
-                points[min(1, len(points) - 1)][1] - 6,
-            )
-        else:
-            mx, my = (
-                points[min(1, len(points) - 1)][0] + 6,
-                (points[0][1] + points[-1][1]) / 2,
-            )
-        routed.append(RoutedEdge(edge=edge, points=points, label_pos=(mx, my)))
+        routed.append(RoutedEdge(edge=edge, points=points, label_pos=points[0]))
+    _place_labels(spec, node_boxes, zone_boxes, routed)
     return routed

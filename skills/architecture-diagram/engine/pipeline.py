@@ -14,6 +14,7 @@ from .diagnostics import (
 from .geometry_checks import (
     check_ambiguous_corridors,
     check_edge_through_node,
+    check_label_node_overlap,
     check_label_route_clearance,
     check_layout,
     check_proper_crossings,
@@ -64,11 +65,12 @@ def render(
     node_boxes = compute_positions(spec, rank, order)
     zone_boxes = compute_zone_boxes(spec, node_boxes) if spec.zones else {}
     diagnostics += check_layout(spec, node_boxes, zone_boxes)
-    routed_edges = route_edges(spec, node_boxes)
+    routed_edges = route_edges(spec, node_boxes, zone_boxes)
     diagnostics += check_route_rhythm(routed_edges)
     diagnostics += check_edge_through_node(node_boxes, routed_edges)
     diagnostics += check_proper_crossings(routed_edges)
     diagnostics += check_ambiguous_corridors(routed_edges)
+    diagnostics += check_label_node_overlap(spec, node_boxes, routed_edges)
     diagnostics += check_label_route_clearance(routed_edges)
 
     icons: dict[str, IconRef | None] = {}
