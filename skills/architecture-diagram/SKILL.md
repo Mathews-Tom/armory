@@ -71,8 +71,8 @@ Run the following commands from this skill directory (`skills/architecture-diagr
    `deliver` stages the exact spec and candidate SVG beside the target, then atomically replaces every requested output only after every check passes. `--emit drawio` also delivers `diagram.drawio`; the JSON receipt's top-level `artifacts` list records the path, SHA-256, and byte count for each committed file. With `--verify-sources`, it atomically delivers `diagram.svg`, `diagram.drawio`, and `diagram.sources.json`; the SVG and draw.io output carry local `VERIFIED SRC n` badges, while the sidecar binds verified references to the delivered SVG digest. Caught write or replacement failures restore the prior bundle; process termination between replacements is outside that rollback contract.
 7. **Review a draw.io companion before handoff:**
    1. Open `diagram.drawio` in draw.io.
-   2. Confirm that a zone, node container, icon, node label, edge, and edge label select independently.
-   3. Move a node label and save. The output preserves authored structure and initial computed placement; it does not promise round-trip SVG bytes or manual-route preservation.
+   2. Confirm that zones, nodes, edges, and edge labels select independently. In an architecture diagram, so do each node's icon and label. A flowchart or state node is one native shape: double-click it to edit its text.
+   3. Move an edge label and save. The output preserves authored structure and initial computed placement; it does not promise round-trip SVG bytes or manual-route preservation.
 8. **Compare authored revisions when needed:**
    ```bash
    python3 -m engine compare base.yaml head.yaml

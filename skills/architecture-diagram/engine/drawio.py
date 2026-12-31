@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from html import escape
 from urllib.parse import quote
 import xml.etree.ElementTree as ElementTree
 
-from .layout import Box, ICON, icon_box, zone_ancestors
+from .layout import NODE_SUBLABEL_FONT_SIZE, Box, ICON, icon_box, zone_ancestors
 from .model import ICON_SHAPE, MARKER_SHAPES, Node, Spec, Zone
 from .pipeline import RenderResult
-from .routing import RoutedEdge
-from .shapes import DATA_SLANT, STATE_RADIUS, SUBPROCESS_BAR, terminal_radius
+from .routing import ARROW_HEAD_LENGTH, Point, RoutedEdge
+from .shapes import (
+    DATA_SLANT,
+    STATE_RADIUS,
+    SUBPROCESS_BAR,
+    shape_text,
+    terminal_radius,
+)
 from .svg import EDGE_COLORS
 
 _MXFILE_ID = "architecture-diagram"
@@ -143,9 +150,14 @@ def _shape_style(node: Node, box: Box) -> str:
 def _shape_value(node: Node, *, source_badges: bool) -> str:
     if node.shape in MARKER_SHAPES:
         return ""
-    lines = [f"<b>{_html_text(node.label)}</b>"]
-    if node.sublabel:
-        lines.append(f'<font color="#6B7280">{_html_text(node.sublabel)}</font>')
+    # The computed line breaks keep text inside slanted and round outlines.
+    text = shape_text(node)
+    lines = [f"<b>{_html_text(line)}</b>" for line in text.label]
+    lines += [
+        f'<font color="#6B7280" style="font-size: {NODE_SUBLABEL_FONT_SIZE:g}px">'
+        f"{_html_text(line)}</font>"
+        for line in text.sublabel
+    ]
     if source_badges and node.sources:
         badge = f"VERIFIED SRC {len(node.sources)}"
         lines.append(f'<font color="#047857"><b>{badge}</b></font>')
@@ -232,12 +244,20 @@ def _append_node(
         root.append(badge_cell)
 
 
+def _arrow_tip(points: Sequence[Point]) -> Point:
+    """Extend a route by its arrowhead, which draw.io draws up to the last point."""
+    (from_x, from_y), (x, y) = points[-2:]
+    length = abs(x - from_x) + abs(y - from_y)
+    reach = ARROW_HEAD_LENGTH / length if length else 0
+    return x + (x - from_x) * reach, y + (y - from_y) * reach
+
+
 def _attachment_style(result: RenderResult, routed: RoutedEdge) -> str:
     """Pin both line ends to the computed points instead of the cell centers."""
     parts = []
     for prefix, node_id, (x, y) in (
         ("exit", routed.edge.src, routed.points[0]),
-        ("entry", routed.edge.dst, routed.points[-1]),
+        ("entry", routed.edge.dst, _arrow_tip(routed.points)),
     ):
         box = result.node_boxes[node_id]
         relative_x = min(max((x - box.x) / box.w, 0), 1)

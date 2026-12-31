@@ -28,6 +28,17 @@ class SpecError(ValueError):
         self.diagnostic = diagnostic
 
 
+def _json_safe(value: object) -> object:
+    """Convert an authored YAML value to one a JSON receipt can carry."""
+    if value is None or isinstance(value, (str, int, float)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return str(value)
+
+
 def _spec_error(
     code: str,
     message: str,
@@ -40,8 +51,8 @@ def _spec_error(
             code=code,
             severity=SEVERITY_ERROR,
             message=message,
-            subject=subject or {},
-            evidence=evidence or {},
+            subject={key: _json_safe(item) for key, item in (subject or {}).items()},
+            evidence={key: _json_safe(item) for key, item in (evidence or {}).items()},
             supported_fixes=supported_fixes,
         )
     )

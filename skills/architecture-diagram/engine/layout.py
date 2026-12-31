@@ -44,14 +44,14 @@ def text_width(text: str, font_size: float) -> float:
     """Estimate the rendered width of text in the system UI font stack."""
     total = 0.0
     for character in text:
-        if character in _NARROW:
+        if is_full_width(character):
+            total += 1.0
+        elif character in _NARROW:
             total += 0.32
         elif character in _WIDE:
             total += 0.82
         elif character.isupper():
             total += _CAPITAL_WIDTH
-        elif is_full_width(character):
-            total += 1.0
         else:
             total += 0.56
     return total * font_size

@@ -8,8 +8,8 @@
 - `compare` reports a changed `shape`.
 - `label: yes`, `label: 404` and `id: 1` are read as text. They previously ended in a traceback.
 - Chinese, Japanese and Korean text is measured at its full width and wraps between characters. An architecture label that overflowed its node is now shrunk, or rejected when it cannot fit.
-- draw.io companions escape `<` and `&` in labels, so `a<b` is no longer read as markup.
-- Invalid YAML reports `spec/invalid-yaml` instead of ending in a traceback.
+- draw.io companions escape `<` and `&` in labels, so `a<b` is no longer read as markup, and left-to-right arrows reach the icon instead of stopping 6px short.
+- Invalid YAML reports `spec/invalid-yaml`, and a refused date value still produces a JSON receipt. Both previously ended in a traceback.
 - A loop inside a zone starts where the flow enters the zone. It could previously be drawn backwards.
 - Straightening a line no longer moves it on top of a neighbouring line.
 - A Node.js that does not start, or an unreadable layout-engine file, reports its coded error instead of a traceback.

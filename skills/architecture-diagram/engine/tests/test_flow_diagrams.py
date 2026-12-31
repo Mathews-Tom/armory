@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from itertools import pairwise
 from pathlib import Path
 from xml.etree import ElementTree
@@ -17,7 +18,7 @@ from engine.icons import IconRef
 from engine.layout import NODE_LABEL_FONT_SIZE, Box, text_width
 from engine.pipeline import RenderResult, render
 from engine.routing import ARROW_HEAD_LENGTH
-from engine.shapes import MAX_TERMINAL_RADIUS
+from engine.shapes import DATA_SLANT, MAX_TERMINAL_RADIUS
 from engine.spec import SpecError, load_spec
 
 REFUND_FLOW = """
@@ -153,6 +154,9 @@ class TestText:
         assert "".join(lines) == label
         assert max(map(len, lines)) * NODE_LABEL_FONT_SIZE < result.node_boxes["a"].w
         assert not any(line.startswith(("，", "。")) for line in lines)
+
+    def test_full_width_capitals_are_as_wide_as_other_full_width_text(self) -> None:
+        assert text_width("ＡＢ", 10) == text_width("ａｂ", 10) == 20
 
     def test_every_word_is_drawn(self) -> None:
         label = "Which severity is it according to the published policy?"
@@ -366,6 +370,18 @@ def test_undrawable_specs_are_refused(spec_text: str, code: str) -> None:
     assert raised.value.diagnostic.code == code
 
 
+@pytest.mark.parametrize("field", ["type: 2024-01-01", "type: [{2024-01-01: 1, a: 2}]"])
+def test_refused_values_still_produce_a_receipt(
+    field: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "spec.yaml"
+    path.write_text(f"{field}\nnodes: [{{id: a}}]\n", encoding="utf-8")
+
+    assert commands.main(["validate", str(path), "--json"]) == 1
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["diagnostics"][0]["code"] == "spec/unknown-type"
+
+
 def test_drawio_uses_native_editable_shapes() -> None:
     spec = load_spec(REFUND_FLOW.replace("Auto approve", "'Approve <fast> & close'", 1))
     root = ElementTree.fromstring(emit_drawio(spec, render(spec, _no_icons)))
@@ -375,6 +391,38 @@ def test_drawio_uses_native_editable_shapes() -> None:
     assert "shape=process;" in (cells["node-pay"].get("style") or "")
     assert cells["node-auto"].get("value") == "<b>Approve &lt;fast&gt; &amp; close</b>"
     assert "icon-amount" not in cells
+
+
+def test_drawio_keeps_the_line_breaks_that_fit_the_shape() -> None:
+    spec = load_spec(REFUND_FLOW)
+    result = render(spec, _no_icons)
+    root = ElementTree.fromstring(emit_drawio(spec, result))
+    value = next(
+        cell.get("value") or ""
+        for cell in root.iter("mxCell")
+        if cell.get("id") == "node-manager"
+    )
+    drawn = ElementTree.fromstring(result.svg).find(".//*[@id='node-manager']")
+    assert drawn is not None
+
+    assert re.sub("<[^>]*>", "|", value).strip("|").split("|||") == [
+        line for line in drawn.itertext()
+    ]
+
+
+@pytest.mark.parametrize("shape", ["process", "decision", "terminal", "data"])
+def test_drawio_arrow_tips_touch_the_outline(shape: str) -> None:
+    spec = load_spec(
+        "type: flowchart\ndirection: LR\n"
+        f"nodes: [{{id: a}}, {{id: b, shape: {shape}}}]\n"
+        "edges: [{id: ab, from: a, to: b}]\n"
+    )
+    result = render(spec, _no_icons)
+    root = ElementTree.fromstring(emit_drawio(spec, result))
+    style = next(c.get("style") or "" for c in root.iter("mxCell") if c.get("edge"))
+    entry = float(style.split("entryX=")[1].split(";")[0]) * result.node_boxes["b"].w
+
+    assert entry == pytest.approx(DATA_SLANT / 2 if shape == "data" else 0, abs=0.1)
 
 
 def test_compare_reports_a_changed_shape() -> None:

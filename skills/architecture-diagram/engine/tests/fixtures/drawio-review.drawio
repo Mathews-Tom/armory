@@ -29,7 +29,7 @@
         <mxCell id="sublabel-service" value="Private tier" style="text;html=1;align=center;verticalAlign=middle;fontColor=#6B7280;" parent="node-service" vertex="1">
           <mxGeometry x="0" y="90" width="120" height="18" as="geometry" />
         </mxCell>
-        <mxCell id="edge-ingress-0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#2563EB;exitX=0.7667;exitY=0.3441;exitPerimeter=0;entryX=0.1833;entryY=0.2963;entryPerimeter=0;" parent="1" edge="1" source="node-public" target="node-service">
+        <mxCell id="edge-ingress-0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#2563EB;exitX=0.7667;exitY=0.3441;exitPerimeter=0;entryX=0.2333;entryY=0.2963;entryPerimeter=0;" parent="1" edge="1" source="node-public" target="node-service">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="edge-label-ingress-0" value="HTTPS" style="text;html=1;align=center;verticalAlign=middle;fontColor=#2563EB;" parent="edge-ingress-0" vertex="1">
