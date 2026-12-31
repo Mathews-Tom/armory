@@ -68,12 +68,11 @@ def _check_branches(node: Node, branches: list[Edge]) -> list[Diagnostic]:
 
 def _unreachable(spec: Spec) -> list[str]:
     """List nodes no entry leads to; without an entry, nothing can be said."""
-    entered = {edge.dst for edge in spec.edges if edge.src != edge.dst}
+    left = {edge.src for edge in spec.edges}
     pending = [
         node.id
         for node in spec.nodes
-        if node.shape == "start"
-        or (node.shape == "terminal" and node.id not in entered)
+        if node.shape == "start" or (node.shape == "terminal" and node.id in left)
     ]
     if not pending:
         return []

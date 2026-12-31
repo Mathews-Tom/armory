@@ -302,7 +302,7 @@ Every finding is a coded diagnostic carrying `code`, `severity`, `message`, `sub
 |---|---|---|
 | `spec/*` | The spec is unanswerable: invalid YAML, no nodes, duplicate or missing ids, unknown zone/parent/edge endpoint, zone cycle, empty zone, or a shape or field its `type` does not draw | Each diagnostic's `supported_fixes` names the field to change |
 | `flow/unlabelled-branch`, `flow/duplicate-branch`, `flow/single-branch` | A `decision` or `choice` has a way out without a label, two with the same label, or fewer than two (blocking) | Label each connection with its condition, or use another shape |
-| `flow/unreachable-node` | No connection leads to a node from a `start`, or from a `terminal` nothing leads into (blocking) | Add the missing connection, or give a second entry its own `start` or `terminal` |
+| `flow/unreachable-node` | No connection leads to a node from a `start`, or from a `terminal` with a way out (blocking) | Add the missing connection, or give a second entry its own `start` or `terminal` |
 | `flow/into-start`, `flow/out-of-end` | A connection enters a `start` or leaves an `end` (blocking) | Connect the neighbouring state instead |
 | `icon/not-found` | The `service` slug is absent from that provider's cache, or the cache was never fetched | Use the exact slug from that provider's reference service map, or run `fetch_icons.py --provider <name>`; drop `service` to take the labeled placeholder deliberately |
 | `engine/node-missing` | No `node` command on `PATH`, or it does not start | Install or reinstall Node.js |

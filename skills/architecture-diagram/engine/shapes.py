@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import pairwise
 from math import ceil, sqrt
 
 from .layout import (
@@ -14,6 +15,7 @@ from .layout import (
     SOURCE_BADGE_FONT_SIZE,
     SOURCE_BADGE_LINE_H,
     Box,
+    is_full_width,
     node_height,
     source_badge_text,
     text_width,
@@ -24,7 +26,9 @@ LABEL_LINE_H = 16
 SUBLABEL_LINE_H = 14
 DATA_SLANT = 16
 SUBPROCESS_BAR = 8
+STATE_RADIUS = 10
 MARKER_SIZE = 28
+MAX_TERMINAL_RADIUS = 28
 PORT_GUTTER = 8.0
 PORT_MAX_SPACING = 14.0
 
@@ -36,6 +40,8 @@ _MIN_WIDTH = 96
 _MIN_HEIGHT = 40
 _MIN_DECISION_HEIGHT = 64
 _DECISION_STRETCH = 2.4
+# Punctuation that must not start a line.
+_CLOSING = frozenset("、。，．！？：；）」』】》〉")
 
 
 @dataclass(frozen=True)
@@ -48,15 +54,31 @@ class ShapeText:
     height: float
 
 
-def _wrap(text: str, font_size: float, limit: float) -> list[str]:
-    """Break text between words; a single word wider than the limit stays whole."""
-    lines: list[str] = []
+def _breakable_pieces(text: str) -> list[str]:
+    """Split text where a line may end: between words and full-width characters.
+
+    A piece that follows a space keeps it, so joining pieces restores the text.
+    """
+    pieces: list[str] = []
     for word in text.split():
-        joined = f"{lines[-1]} {word}" if lines else word
-        if lines and text_width(joined, font_size) <= limit:
-            lines[-1] = joined
+        pieces.append(f" {word[0]}")
+        for previous, character in pairwise(word):
+            breakable = is_full_width(previous) or is_full_width(character)
+            if breakable and character not in _CLOSING:
+                pieces.append(character)
+            else:
+                pieces[-1] += character
+    return pieces
+
+
+def _wrap(text: str, font_size: float, limit: float) -> list[str]:
+    """Break text into lines; a single word wider than the limit stays whole."""
+    lines: list[str] = []
+    for piece in _breakable_pieces(text):
+        if lines and text_width(lines[-1] + piece, font_size) <= limit:
+            lines[-1] += piece
         else:
-            lines.append(word)
+            lines.append(piece.lstrip())
     return lines
 
 
@@ -107,6 +129,11 @@ def _even(value: float) -> int:
     return 2 * ceil(value / 2)
 
 
+def terminal_radius(box: Box) -> float:
+    """Return a terminal's corner radius: a full pill unless it is tall."""
+    return min(box.h / 2, MAX_TERMINAL_RADIUS)
+
+
 def side_range(node: Node, box: Box, side: str) -> tuple[float, float]:
     """Return the stretch of one side that lines may attach to."""
     if side in ("NORTH", "SOUTH"):
@@ -131,8 +158,8 @@ def side_inset(node: Node, box: Box, side: str, axis: float) -> float:
     if node.shape in ("start", "end"):
         return _arc_inset(depth, abs(offset))
     if node.shape == "terminal":
-        radius = box.h / 2
-        beyond_flat = abs(offset) - (half - radius if vertical else 0)
+        radius = terminal_radius(box)
+        beyond_flat = abs(offset) - (half - radius)
         return _arc_inset(radius, max(beyond_flat, 0))
     if node.shape == "data" and not vertical:
         # The top leans right, so the left side recedes upwards.

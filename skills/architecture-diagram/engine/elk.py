@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .fetch_layout import INSTALL_COMMAND, bundle_path, is_verified
-from .geometry_checks import check_proper_crossings, check_route_rhythm
+from .geometry_checks import check_route_rhythm, count_crossings
 from .layout import (
     EDGE_LABEL_FONT_SIZE,
     ICON,
@@ -347,12 +347,13 @@ def compute_layout(spec: Spec) -> Layout:
     if corner_sides == sides:
         return layout
     from_corners = _place(spec, corner_sides)
-    return min(from_corners, layout, key=_count_route_findings)
+    return min(from_corners, layout, key=_route_flaws)
 
 
-def _count_route_findings(layout: Layout) -> int:
+def _route_flaws(layout: Layout) -> tuple[int, int]:
+    """Rank a layout by its crossings, then by its steps too short to read."""
     routed = layout.routed_edges
-    return len(check_proper_crossings(routed)) + len(check_route_rhythm(routed))
+    return count_crossings(routed), len(check_route_rhythm(routed))
 
 
 def _place(spec: Spec, sides: dict[LineEnd, str]) -> Layout:
@@ -419,16 +420,20 @@ def _place(spec: Spec, sides: dict[LineEnd, str]) -> Layout:
         ]
         routes.append(attach(index, points))
 
+    # A step can depend on a neighbour that is straightened later: go twice.
+    for _ in range(2):
+        for index in range(len(routes)):
+            straight = straighten_route(
+                routes[index],
+                port_side(index, True),
+                port_side(index, False),
+                [*routes[:index], *routes[index + 1 :]],
+            )
+            # A moved line meets a slanted or round outline at another depth.
+            routes[index] = attach(index, straight)
+
     routed_edges = []
     for index, edge in enumerate(spec.edges):
-        straight = straighten_route(
-            routes[index],
-            port_side(index, True),
-            port_side(index, False),
-            [*routes[:index], *routes[index + 1 :]],
-        )
-        # A moved line meets a slanted or round outline at another depth.
-        routes[index] = attach(index, straight)
         route = tuple(routes[index])
         label_pos = route[0]
         if edge_text_size(edge) is not None:

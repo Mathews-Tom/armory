@@ -390,6 +390,25 @@ class TestRouting:
 
         assert getattr(boxes["idle"], axis) < getattr(boxes["busy"], axis)
 
+    def test_parallel_lines_through_nested_groups_have_no_leftover_step(self) -> None:
+        spec = load_spec(
+            "direction: TB\n"
+            "zones: [{id: z0}, {id: z1}]\n"
+            "nodes:\n"
+            "  - {id: n0, sublabel: sub, zone: z0}\n"
+            "  - {id: n1, zone: z1}\n"
+            "  - {id: n2, sublabel: sub, zone: z0}\n"
+            "  - {id: n3, sublabel: sub, zone: z0}\n"
+            "  - {id: n4}\n"
+            "edges:\n"
+            "  - {from: n1, to: n2}\n  - {from: n2, to: n4}\n"
+            "  - {from: n2, to: n3}\n  - {from: n2, to: n3}\n"
+            "  - {from: n0, to: n3, label: call}\n"
+            "  - {from: n2, to: n3}\n  - {from: n2, to: n3, label: call}\n"
+        )
+
+        assert do_render(spec, _icon_lookup, "showcase").diagnostics == []
+
 
 class TestStraightenRoute:
     ANYWHERE = PortSide(-1000, 1000, ())

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 import yaml
 
@@ -59,11 +60,31 @@ class _SpecLoader(yaml.SafeLoader):
     def construct_mapping(
         self, node: yaml.MappingNode, deep: bool = False
     ) -> dict[object, object]:
-        for key, value in node.value:
-            if key.value in self._TEXT_FIELDS and value.tag in self._TYPED_TAGS:
-                value.tag = "tag:yaml.org,2002:str"
+        self.flatten_mapping(node)
+        node.value = [(key, self._as_text(key, value)) for key, value in node.value]
         mapping: dict[object, object] = super().construct_mapping(node, deep)
         return mapping
+
+    def _as_text(self, key: yaml.Node, value: yaml.Node) -> yaml.Node:
+        if key.value == "sources" and isinstance(value, yaml.SequenceNode):
+            items = [self._scalar_text(item) for item in value.value]
+            return yaml.SequenceNode(value.tag, items, value.start_mark, value.end_mark)
+        is_text = isinstance(key, yaml.ScalarNode) and key.value in self._TEXT_FIELDS
+        return self._scalar_text(value) if is_text else value
+
+    def _scalar_text(self, value: yaml.Node) -> yaml.Node:
+        # A new node, because an alias can share this one with a typed field.
+        if value.tag not in self._TYPED_TAGS:
+            return value
+        return yaml.ScalarNode(
+            "tag:yaml.org,2002:str", value.value, value.start_mark, value.end_mark
+        )
+
+
+def _text_or(raw: dict[str, Any], field_name: str, default: str) -> str:
+    """Return a text field, treating a blank `label:` like a missing one."""
+    value = raw.get(field_name)
+    return default if value is None else str(value)
 
 
 _SOURCE_REVISION = re.compile(r"[0-9a-fA-F]{40}\Z")
@@ -281,9 +302,8 @@ def _parse_shape(raw: dict[str, object], diagram_type: str) -> str:
 
 def load_spec(text: str) -> Spec:
     """Parse and validate one authored YAML specification."""
-    loader = _SpecLoader(text)
     try:
-        data = loader.get_single_data() or {}
+        data = yaml.load(text, Loader=_SpecLoader) or {}
     except yaml.YAMLError as exc:
         raise _spec_error(
             "spec/invalid-yaml",
@@ -293,8 +313,6 @@ def load_spec(text: str) -> Spec:
                 "fix the indentation or punctuation at the reported line",
             ),
         ) from exc
-    finally:
-        loader.dispose()
     if "nodes" not in data or not data["nodes"]:
         raise _spec_error(
             "spec/no-nodes",
@@ -373,10 +391,12 @@ def load_spec(text: str) -> Spec:
         nodes.append(
             Node(
                 id=raw["id"],
-                label="" if shape in MARKER_SHAPES else raw.get("label", raw["id"]),
+                label=""
+                if shape in MARKER_SHAPES
+                else _text_or(raw, "label", raw["id"]),
                 shape=shape,
                 service=raw.get("service"),
-                sublabel=raw.get("sublabel", ""),
+                sublabel=_text_or(raw, "sublabel", ""),
                 zone=raw.get("zone"),
                 color=raw.get("color", "#3A3A3A"),
                 provider=raw.get("provider", provider),
@@ -417,7 +437,7 @@ def load_spec(text: str) -> Spec:
         zones.append(
             Zone(
                 id=raw["id"],
-                label=raw.get("label", raw["id"]),
+                label=_text_or(raw, "label", raw["id"]),
                 parent=raw.get("parent"),
                 kind=kind,
             )
@@ -476,7 +496,7 @@ def load_spec(text: str) -> Spec:
                 src=raw["from"],
                 dst=raw["to"],
                 id=raw.get("id"),
-                label=raw.get("label", ""),
+                label=_text_or(raw, "label", ""),
                 type=raw.get("type", "default"),
                 sources=_parse_source_attachments(
                     raw,
@@ -487,7 +507,7 @@ def load_spec(text: str) -> Spec:
         )
 
     return Spec(
-        title=data.get("title", ""),
+        title=_text_or(data, "title", ""),
         type=diagram_type,
         direction=data.get(
             "direction", "TB" if diagram_type == "flowchart" else "LR"

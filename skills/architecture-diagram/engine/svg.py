@@ -26,10 +26,12 @@ from .model import ICON_SHAPE, MARKER_SHAPES, Node, Spec, Zone
 from .routing import RoutedEdge, edge_text_box
 from .shapes import (
     DATA_SLANT,
+    STATE_RADIUS,
     LABEL_LINE_H,
     SUBLABEL_LINE_H,
     SUBPROCESS_BAR,
     shape_text,
+    terminal_radius,
 )
 
 EDGE_COLORS = {
@@ -206,7 +208,9 @@ def _outline_svg(node: Node, box: Box) -> str:
     if node.shape == "data":
         corners = f"M{box.x + DATA_SLANT:g},{box.y:g} L{box.x2:g},{box.y:g} L{box.x2 - DATA_SLANT:g},{box.y2:g} L{box.x:g},{box.y2:g} z"
         return f'<path d="{corners}" {paint}/>'
-    radius = {"terminal": box.h / 2, "state": 10}.get(node.shape, 3)
+    radius = {"terminal": terminal_radius(box), "state": STATE_RADIUS}.get(
+        node.shape, 3
+    )
     outline = f'<rect x="{box.x:g}" y="{box.y:g}" width="{box.w:g}" height="{box.h:g}" rx="{radius:g}" {paint}/>'
     if node.shape == "subprocess":
         for x in (box.x + SUBPROCESS_BAR, box.x2 - SUBPROCESS_BAR):

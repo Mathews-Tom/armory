@@ -10,7 +10,7 @@ from .layout import Box, ICON, icon_box, zone_ancestors
 from .model import ICON_SHAPE, MARKER_SHAPES, Node, Spec, Zone
 from .pipeline import RenderResult
 from .routing import RoutedEdge
-from .shapes import DATA_SLANT, SUBPROCESS_BAR
+from .shapes import DATA_SLANT, STATE_RADIUS, SUBPROCESS_BAR, terminal_radius
 from .svg import EDGE_COLORS
 
 _MXFILE_ID = "architecture-diagram"
@@ -21,6 +21,11 @@ _DEFAULT_PARENT_ID = "1"
 def _number(value: float) -> str:
     """Serialize one computed coordinate without representation drift."""
     return f"{value:g}"
+
+
+def _html_text(text: str) -> str:
+    """Escape authored text, because every cell's value is read as HTML."""
+    return escape(text, quote=False)
 
 
 def _cell_id(kind: str, authored_id: str) -> str:
@@ -113,12 +118,14 @@ def _text_style(color: str, *, bold: bool = False) -> str:
     return f"text;html=1;align=center;verticalAlign=middle;{weight}fontColor={color};"
 
 
-def _shape_style(node: Node) -> str:
+def _shape_style(node: Node, box: Box) -> str:
     """Return the native draw.io shape, so it stays editable as that shape."""
+    # draw.io reads an absolute arcSize as the corner diameter.
+    rounded = "rounded=1;absoluteArcSize=1;arcSize="
     outline = {
         "process": "rounded=0;",
-        "state": "rounded=1;arcSize=10;absoluteArcSize=1;",
-        "terminal": "rounded=1;arcSize=50;",
+        "state": f"{rounded}{2 * STATE_RADIUS};",
+        "terminal": f"{rounded}{_number(2 * terminal_radius(box))};",
         "decision": "rhombus;",
         "choice": "rhombus;",
         "data": f"shape=parallelogram;perimeter=parallelogramPerimeter;size={DATA_SLANT};fixedSize=1;",
@@ -136,9 +143,9 @@ def _shape_style(node: Node) -> str:
 def _shape_value(node: Node, *, source_badges: bool) -> str:
     if node.shape in MARKER_SHAPES:
         return ""
-    lines = [f"<b>{escape(node.label)}</b>"]
+    lines = [f"<b>{_html_text(node.label)}</b>"]
     if node.sublabel:
-        lines.append(f'<font color="#6B7280">{escape(node.sublabel)}</font>')
+        lines.append(f'<font color="#6B7280">{_html_text(node.sublabel)}</font>')
     if source_badges and node.sources:
         badge = f"VERIFIED SRC {len(node.sources)}"
         lines.append(f'<font color="#047857"><b>{badge}</b></font>')
@@ -162,7 +169,7 @@ def _append_node(
     node_cell = _cell(
         node_id,
         _shape_value(node, source_badges=source_badges) if drawn_as_shape else "",
-        _shape_style(node) if drawn_as_shape else _node_style(node),
+        _shape_style(node, node_box) if drawn_as_shape else _node_style(node),
         parent_id,
         vertex=True,
     )
@@ -194,7 +201,7 @@ def _append_node(
 
     label_cell = _cell(
         _cell_id("label", node.id),
-        node.label,
+        _html_text(node.label),
         _text_style("#1F2937", bold=True),
         node_id,
         vertex=True,
@@ -205,7 +212,7 @@ def _append_node(
     if node.sublabel:
         sublabel_cell = _cell(
             _cell_id("sublabel", node.id),
-            node.sublabel,
+            _html_text(node.sublabel),
             _text_style("#6B7280"),
             node_id,
             vertex=True,
@@ -278,7 +285,7 @@ def _append_edge(
     if edge.label:
         label_cell = _cell(
             f"{_cell_id('edge-label', semantic_id)}-{edge_index}",
-            edge.label,
+            _html_text(edge.label),
             _text_style(color),
             edge_id,
             vertex=True,
@@ -349,7 +356,7 @@ def emit_drawio(
         )
         zone_cell = _cell(
             _cell_id("zone", zone.id),
-            zone.label,
+            _html_text(zone.label),
             _zone_style(zone),
             parent_id,
             vertex=True,

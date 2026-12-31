@@ -12,10 +12,12 @@ import pytest
 from engine import commands
 from engine.compare import compare_specs
 from engine.drawio import emit_drawio
+from engine.geometry_checks import count_crossings
 from engine.icons import IconRef
 from engine.layout import NODE_LABEL_FONT_SIZE, Box, text_width
 from engine.pipeline import RenderResult, render
 from engine.routing import ARROW_HEAD_LENGTH
+from engine.shapes import MAX_TERMINAL_RADIUS
 from engine.spec import SpecError, load_spec
 
 REFUND_FLOW = """
@@ -95,6 +97,26 @@ class TestText:
 
         assert [edge.label for edge in spec.edges][1:3] == ["yes", "no"]
 
+    def test_blank_label_counts_as_missing(self) -> None:
+        assert _codes(REFUND_FLOW.replace("label: yes", "label:")) == [
+            "flow/unlabelled-branch"
+        ]
+        assert load_spec("nodes: [{id: a, label: }]\n").nodes[0].label == "a"
+
+    def test_a_value_shared_by_alias_keeps_its_type_elsewhere(self) -> None:
+        spec = load_spec(
+            "sources:\n"
+            f"  - {{id: 7, revision: '{'a' * 40}', path: x.py, lines: [&line 1, 2]}}\n"
+            "base: &base {label: no}\n"
+            "nodes:\n"
+            "  - {id: a, label: *line, sources: [7]}\n"
+            "  - {<<: *base, id: b}\n"
+        )
+
+        assert spec.sources[0].lines == (1, 2)
+        assert [node.label for node in spec.nodes] == ["1", "no"]
+        assert spec.nodes[0].sources == ("7",)
+
     def test_numeric_ids_and_labels_are_text(self) -> None:
         spec = load_spec(
             "nodes: [{id: 1, label: 404}, {id: 2}]\nedges: [{from: 1, to: 2}]\n"
@@ -120,6 +142,17 @@ class TestText:
         assert boxes["tall"].h > boxes["short"].h
         assert boxes["tall"].w < boxes["wide"].w
         assert result.diagnostics == []
+
+    def test_full_width_text_gets_full_width_room(self) -> None:
+        label = "提交退款申请并等待客服人员确认，然后通知客户。"
+        result = _render(f"type: flowchart\nnodes:\n  - {{id: a, label: {label}}}\n")
+        group = ElementTree.fromstring(result.svg).find(".//*[@id='node-a']")
+        assert group is not None
+        lines = list(group.itertext())
+
+        assert "".join(lines) == label
+        assert max(map(len, lines)) * NODE_LABEL_FONT_SIZE < result.node_boxes["a"].w
+        assert not any(line.startswith(("，", "。")) for line in lines)
 
     def test_every_word_is_drawn(self) -> None:
         label = "Which severity is it according to the published policy?"
@@ -186,6 +219,36 @@ class TestLineEnds:
 
         assert onward.points[0] == (box.x2, box.y + box.h / 2)
 
+    def test_lines_meet_the_side_of_a_tall_terminal(self) -> None:
+        result = _render(
+            "type: flowchart\ndirection: LR\nnodes:\n"
+            + "".join(f"  - {{id: s{i}}}\n" for i in range(12))
+            + "  - {id: done, shape: terminal}\nedges:\n"
+            + "".join(f"  - {{from: s{i}, to: done}}\n" for i in range(12))
+        )
+        box = result.node_boxes["done"]
+        gaps = [box.x - routed.points[-1][0] for routed in result.routed_edges]
+        radius = MAX_TERMINAL_RADIUS
+
+        assert box.h > 2 * radius
+        assert sum(gap == ARROW_HEAD_LENGTH for gap in gaps) > 6
+        assert min(gaps) > ARROW_HEAD_LENGTH - radius
+
+    def test_corners_never_add_a_crossing(self) -> None:
+        spec_text = (
+            "type: flowchart\ndirection: LR\nnodes:\n"
+            "  - {id: a, shape: terminal}\n  - {id: b}\n"
+            "  - {id: c, shape: decision}\n  - {id: d}\n"
+            "  - {id: e, shape: decision}\n  - {id: f, shape: terminal}\n"
+            "edges:\n"
+            "  - {from: a, to: b}\n  - {from: b, to: c}\n"
+            "  - {from: c, to: d, label: yes}\n  - {from: c, to: b, label: no}\n"
+            "  - {from: d, to: e}\n"
+            "  - {from: e, to: f, label: yes}\n  - {from: e, to: b, label: no}\n"
+        )
+
+        assert count_crossings(_render(spec_text).routed_edges) == 0
+
     def test_lines_into_one_end_state_keep_their_distance(self) -> None:
         result = _render(
             "type: state\nnodes:\n"
@@ -221,6 +284,25 @@ class TestFlowLogic:
         assert old in REFUND_FLOW
 
         assert _codes(REFUND_FLOW.replace(old, new, 1)) == [code]
+
+    def test_a_loop_back_to_the_start_terminal_keeps_it_an_entry(self) -> None:
+        looped = f"{REFUND_FLOW}  - {{from: auto, to: start}}\n"
+        second_flow = "  - {id: x, shape: terminal}\n  - {id: y}\nedges:\n"
+
+        assert _codes(looped) == []
+        assert "flow/unreachable-node" not in _codes(
+            looped.replace("edges:\n", second_flow, 1) + "  - {from: x, to: y}\n"
+        )
+        assert "flow/unreachable-node" in _codes(
+            looped.replace("edges:\n", "  - {id: orphan}\nedges:\n", 1)
+        )
+
+    def test_an_unconnected_terminal_is_unreachable(self) -> None:
+        orphan = "  - {id: orphan, shape: terminal}\nedges:\n"
+
+        assert _codes(REFUND_FLOW.replace("edges:\n", orphan, 1)) == [
+            "flow/unreachable-node"
+        ]
 
     @pytest.mark.parametrize(
         ("edge", "code"),
@@ -273,6 +355,8 @@ class TestFlowLogic:
             "spec/profile-type-mismatch",
         ),
         ("nodes: [{id: a, label: Paid?, zone: z}]\n", "spec/invalid-yaml"),
+        ("nodes: [{id: a, label: {{name}}}]\n", "spec/invalid-yaml"),
+        ("nodes: [{id: a, label: '\x1b'}]\n", "spec/invalid-yaml"),
     ],
 )
 def test_undrawable_specs_are_refused(spec_text: str, code: str) -> None:

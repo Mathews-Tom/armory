@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import combinations, pairwise
+
 from .diagnostics import Diagnostic, SEVERITY_ERROR, SEVERITY_WARNING
 from .layout import (
     Box,
@@ -180,6 +182,16 @@ def _properly_crosses(
     ) and (
         (second_a > PROPER_CROSSING_EPSILON and second_b < -PROPER_CROSSING_EPSILON)
         or (second_a < -PROPER_CROSSING_EPSILON and second_b > PROPER_CROSSING_EPSILON)
+    )
+
+
+def count_crossings(routed_edges: list[RoutedEdge]) -> int:
+    """Count X crossings between any two routes, including related ones."""
+    return sum(
+        _properly_crosses(*first, *second)
+        for one, other in combinations(routed_edges, 2)
+        for first in pairwise(one.points)
+        for second in pairwise(other.points)
     )
 
 

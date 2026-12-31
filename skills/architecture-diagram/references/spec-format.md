@@ -41,7 +41,7 @@ Flowchart and state nodes grow to fit their `label` and `sublabel`, which wrap b
 
 Zones group steps or states, for example by team or as a composite state. A connection always joins two nodes, never a zone.
 
-These types also get blocking `flow/*` checks: labelled and distinct branches, no connection into a `start` or out of an `end`, and every node reachable. Reachability starts from `start` nodes, or from `terminal` nodes nothing leads into. A diagram with neither is treated as an excerpt and not checked for it.
+These types also get blocking `flow/*` checks: labelled and distinct branches, no connection into a `start` or out of an `end`, and every node reachable. Reachability starts from `start` nodes, or from `terminal` nodes with a way out. A diagram with neither is treated as an excerpt and not checked for it.
 
 ### Deployment ownership profile
 

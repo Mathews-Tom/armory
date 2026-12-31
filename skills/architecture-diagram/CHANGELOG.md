@@ -7,6 +7,8 @@
 - New blocking `flow/*` findings for these types: unlabelled, duplicate or missing branches, unreachable nodes, and connections into a start or out of an end.
 - `compare` reports a changed `shape`.
 - `label: yes`, `label: 404` and `id: 1` are read as text. They previously ended in a traceback.
+- Chinese, Japanese and Korean text is measured at its full width and wraps between characters. An architecture label that overflowed its node is now shrunk, or rejected when it cannot fit.
+- draw.io companions escape `<` and `&` in labels, so `a<b` is no longer read as markup.
 - Invalid YAML reports `spec/invalid-yaml` instead of ending in a traceback.
 - A loop inside a zone starts where the flow enters the zone. It could previously be drawn backwards.
 - Straightening a line no longer moves it on top of a neighbouring line.

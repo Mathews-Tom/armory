@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import hypot
+from unicodedata import east_asian_width
 
 from .model import ICON_SHAPE, Node, Spec, Zone
 from .spec import _spec_error
@@ -34,6 +35,11 @@ _WIDE = set("MWm@%")
 _CAPITAL_WIDTH = 0.68
 
 
+def is_full_width(character: str) -> bool:
+    """Recognize CJK characters and emoji, which take a whole em each."""
+    return not character.isascii() and east_asian_width(character) in ("W", "F")
+
+
 def text_width(text: str, font_size: float) -> float:
     """Estimate the rendered width of text in the system UI font stack."""
     total = 0.0
@@ -44,6 +50,8 @@ def text_width(text: str, font_size: float) -> float:
             total += 0.82
         elif character.isupper():
             total += _CAPITAL_WIDTH
+        elif is_full_width(character):
+            total += 1.0
         else:
             total += 0.56
     return total * font_size
