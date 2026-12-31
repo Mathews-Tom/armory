@@ -7,6 +7,8 @@
 - New blocking `relation/*` findings: missing counts, references to missing fields or unconnected entities, counts that contradict a foreign key, the wrong line to a parent, and inheritance loops.
 - draw.io companions use its native lists, crow's feet and UML line endings.
 - Fixed: draw.io companions of architecture diagrams showed white icons on a white background, and zone titles ran over the first node. Icons now keep their colored tile and titles sit at the top.
+- Fixed: the source badge of an unlabelled connection was drawn in the corner of the canvas instead of beside its line.
+- A connection `type` that belongs to class diagrams, such as `inheritance`, is refused in other diagrams instead of drawing a line without an arrow.
 - Fixed: edge labels in draw.io companions are placed where the SVG has them, instead of at the middle of the line.
 - `compare` reports changed fields, attributes, methods and counts.
 

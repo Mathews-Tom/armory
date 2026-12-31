@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from math import isfinite
 from typing import Any
 
 import yaml
@@ -31,14 +32,19 @@ class SpecError(ValueError):
         self.diagnostic = diagnostic
 
 
-def _json_safe(value: object) -> object:
+def _json_safe(value: object, inside: tuple[int, ...] = ()) -> object:
     """Convert an authored YAML value to one a JSON receipt can carry."""
-    if value is None or isinstance(value, (str, int, float)):
+    if value is None or isinstance(value, (str, int)):
         return value
-    if isinstance(value, dict):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
+    if isinstance(value, float) and isfinite(value):
+        return value
+    if isinstance(value, (dict, list, tuple)):
+        if id(value) in inside:
+            return "(contains itself)"
+        inside = (*inside, id(value))
+        if isinstance(value, dict):
+            return {str(key): _json_safe(item, inside) for key, item in value.items()}
+        return [_json_safe(item, inside) for item in value]
     return str(value)
 
 
@@ -354,7 +360,9 @@ def _member_error(
 
 
 def _member_list(raw: dict[str, Any], field_name: str) -> list[object]:
-    members = raw.get(field_name) or []
+    members = raw.get(field_name)
+    if members is None:
+        return []
     if not isinstance(members, list):
         raise _member_error(
             raw["id"], field_name, members, f"write `{field_name}` as a YAML list"
@@ -366,7 +374,7 @@ def _parse_fields(raw: dict[str, Any]) -> tuple[Field, ...]:
     fields: list[Field] = []
     for member in _member_list(raw, "fields"):
         example = "write it as `{name: customer_id, type: uuid, key: fk}`"
-        if not isinstance(member, dict) or not member.get("name"):
+        if not isinstance(member, dict) or not _text_or(member, "name", "").strip():
             raise _member_error(raw["id"], "fields", member, example)
         unknown = sorted(str(key) for key in member if key not in _FIELD_PROPERTIES)
         if unknown:
@@ -428,18 +436,22 @@ def _parse_members(raw: dict[str, Any], field_name: str) -> tuple[str, ...]:
 
 
 def _parse_line_type(raw: dict[str, Any], diagram_type: str) -> str:
-    if diagram_type not in RELATION_LINES:
-        return _text_or(raw, "type", "default")
-    allowed = RELATION_LINES[diagram_type]
-    line_type = _text_or(raw, "type", allowed[0])
-    if line_type not in allowed:
+    allowed = RELATION_LINES.get(diagram_type, ())
+    line_type = _text_or(raw, "type", allowed[0] if allowed else "default")
+    if allowed:
+        valid = line_type in allowed
+        fix = f"set the edge's `type` to one of: {', '.join(allowed)}"
+    else:
+        valid = not any(line_type in lines for lines in RELATION_LINES.values())
+        fix = "set the top-level `type: class` to draw class relations"
+    if not valid:
         raise _spec_error(
             "spec/invalid-edge-type",
             f"edge {raw['from']!r}->{raw['to']!r} has type {line_type!r}, "
             f"which type {diagram_type!r} does not draw",
             subject={"from": raw["from"], "to": raw["to"]},
             evidence={"type": line_type, "allowed_types": list(allowed)},
-            supported_fixes=(f"set the edge's `type` to one of: {', '.join(allowed)}",),
+            supported_fixes=(fix,),
         )
     return line_type
 
@@ -465,7 +477,10 @@ def _parse_count(raw: dict[str, Any], field_name: str, diagram_type: str) -> str
     if diagram_type == "erd":
         valid, expected = count in COUNT_GLYPHS, ", ".join(COUNT_GLYPHS)
     else:
-        valid = _CLASS_COUNT.fullmatch(count) is not None
+        low, _, high = count.partition("..")
+        valid = _CLASS_COUNT.fullmatch(count) is not None and (
+            high in ("", "*") or int(low) <= int(high)
+        )
         expected = "a number, a range such as 0..1 or 2..5, or 0..*"
     if not valid:
         raise _spec_error(

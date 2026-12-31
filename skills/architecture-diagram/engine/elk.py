@@ -12,7 +12,7 @@ from math import ceil
 from pathlib import Path
 from typing import Any
 
-from .connectors import drawn_counts, end_lengths
+from .connectors import ENDING_HALF_WIDTH, drawn_counts, end_lengths
 from .fetch_layout import INSTALL_COMMAND, bundle_path, is_verified
 from .geometry_checks import MIN_ROUTE_SEGMENT, check_route_rhythm, count_crossings
 from .layout import (
@@ -24,6 +24,7 @@ from .layout import (
     ZONE_PAD,
     Box,
     require_populated_zones,
+    source_badge_text,
     text_width,
 )
 from .model import (
@@ -36,6 +37,7 @@ from .model import (
     Spec,
 )
 from .routing import (
+    COUNT_FOREIGN_GAP,
     COUNT_ROUTE_GAP,
     LABEL_ROUTE_CLEARANCE,
     LABEL_ROUTE_GAP,
@@ -103,11 +105,12 @@ def _spacing(spec: Spec) -> _Spacing:
         for edge in spec.edges
         for text in drawn_counts(edge)
     )
-    beside_line = COUNT_ROUTE_GAP + LABEL_ROUTE_CLEARANCE
-    return _Spacing(
-        line_ends=ceil(max(RELATION_LINE_GAP, count + beside_line)),
-        approach=ceil(max(LINE_GAP, ending + MIN_ROUTE_SEGMENT, count + beside_line)),
-    )
+    line_ends: float = RELATION_LINE_GAP
+    approach = max(LINE_GAP, ending + MIN_ROUTE_SEGMENT)
+    if count:
+        line_ends = max(line_ends, COUNT_ROUTE_GAP + count + COUNT_FOREIGN_GAP)
+        approach = max(approach, COUNT_ROUTE_GAP + count + LABEL_ROUTE_CLEARANCE)
+    return _Spacing(ceil(line_ends), ceil(approach))
 
 
 def _end_node(edge: Edge, leaving: bool) -> str:
@@ -275,7 +278,9 @@ def _edge_graph(index: int, edge: Edge) -> ElkGraph:
     size = edge_text_size(edge)
     if size is not None:
         width, height = size
-        graph["labels"] = [{"text": edge.label, "width": width, "height": height}]
+        # ELK leaves a label without text at the canvas corner.
+        text = edge.label or source_badge_text(edge.sources)
+        graph["labels"] = [{"text": text, "width": width, "height": height}]
     return graph
 
 
@@ -283,13 +288,14 @@ def build_graph(
     spec: Spec, sizes: dict[str, tuple[int, int]], sides: dict[LineEnd, str]
 ) -> ElkGraph:
     """Translate an authored spec into one nested ELK graph."""
+    padding = max(ZONE_PAD, _spacing(spec).approach)
     zones: dict[str, ElkGraph] = {
         zone.id: {
             "id": f"zone:{zone.id}",
             "children": [],
             "layoutOptions": {
                 **_container_options(spec, zone.id),
-                "elk.padding": _padding(ZONE_PAD + ZONE_LABEL_H, ZONE_PAD),
+                "elk.padding": _padding(padding + ZONE_LABEL_H, padding),
             },
         }
         for zone in spec.zones
@@ -436,7 +442,8 @@ def _place(spec: Spec, sides: dict[LineEnd, str]) -> Layout:
         ends_at.setdefault((node_id, side), []).append((index, leaving))
 
     axes: dict[LineEnd, float] = {}
-    min_gap = _spacing(spec).line_ends if spec.type in RELATION_TYPES else MIN_PORT_GAP
+    endings_apart = 2 * ENDING_HALF_WIDTH + 2
+    min_gap = endings_apart if spec.type in RELATION_TYPES else MIN_PORT_GAP
 
     def attach(index: int, points: Sequence[Point]) -> list[Point]:
         """Carry both ends of a route to the outlines of its nodes."""

@@ -30,6 +30,8 @@ LABEL_ROUTE_CLEARANCE = 4.0
 LABEL_ROUTE_GAP = 6.0
 COUNT_NODE_GAP = 4.0
 COUNT_ROUTE_GAP = 9.0
+# A count this far from other lines cannot be read as theirs.
+COUNT_FOREIGN_GAP = 18.0
 
 Point = tuple[float, float]
 
@@ -336,27 +338,52 @@ def place_labels(
     for routed in routed_edges:
         ink += ending_boxes(routed)
 
-    def first_clear(candidates: list[Point], size: tuple[float, float]) -> Point:
-        for left, baseline in candidates:
-            text = Box(left, baseline - EDGE_LABEL_FONT_SIZE, *size)
-            if (
+    def first_clear(
+        candidates: list[Point],
+        size: tuple[float, float],
+        foreign_lines: Sequence[Box] = (),
+    ) -> Point:
+        def is_clear(text: Box, foreign_gap: float) -> bool:
+            return (
                 text.x >= 0
                 and not any(text.overlaps(box) for box in ink)
                 and all(text.gap_to(line) >= LABEL_ROUTE_CLEARANCE for line in lines)
-            ):
-                break
-        else:
-            left, baseline = candidates[0]
-            text = Box(left, baseline - EDGE_LABEL_FONT_SIZE, *size)
-        ink.append(text)
-        return left, baseline
+                and all(text.gap_to(line) >= foreign_gap for line in foreign_lines)
+            )
+
+        texts = [
+            Box(left, baseline - EDGE_LABEL_FONT_SIZE, *size)
+            for left, baseline in candidates
+        ]
+        chosen = next(
+            (
+                index
+                for foreign_gap in (
+                    (COUNT_FOREIGN_GAP, 0.0) if foreign_lines else (0.0,)
+                )
+                for index, text in enumerate(texts)
+                if is_clear(text, foreign_gap)
+            ),
+            0,
+        )
+        ink.append(texts[chosen])
+        return candidates[chosen]
 
     # Counts have few places to go, so they choose before the labels do.
     for routed in routed_edges:
+        if not any(drawn_counts(routed.edge)):
+            continue
+        foreign_lines = [
+            segment_box(start, end)
+            for other in routed_edges
+            if other is not routed
+            for start, end in pairwise(other.points)
+        ]
         positions = [
             first_clear(
                 _count_candidates(routed, at_target, count),
                 (text_width(count, EDGE_LABEL_FONT_SIZE), EDGE_LABEL_FONT_SIZE),
+                foreign_lines,
             )
             if count
             else (0.0, 0.0)

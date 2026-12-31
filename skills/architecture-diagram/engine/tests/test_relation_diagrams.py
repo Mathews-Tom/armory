@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from itertools import pairwise
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -15,7 +16,13 @@ from engine.drawio import emit_drawio
 from engine.icons import IconRef
 from engine.layout import Box, text_width
 from engine.pipeline import RenderResult, render
-from engine.routing import count_boxes, ending_boxes
+from engine.routing import (
+    RoutedEdge,
+    count_boxes,
+    edge_text_box,
+    ending_boxes,
+    segment_box,
+)
 from engine.shapes import TABLE_ROW_FONT_SIZE
 from engine.spec import SpecError, load_spec
 
@@ -144,6 +151,21 @@ class TestTables:
             ("no", ""),
         ]
 
+    def test_wide_capitals_stay_out_of_the_type_column(self) -> None:
+        name = "MMMMWWWW_COMMUNICATION_MEMO"
+        svg = _render(
+            f"type: erd\nnodes: [{{id: a, fields: [{{name: {name}, type: text}}]}}]\n"
+        ).svg
+        x = {
+            cell.text: float(cell.get("x") or 0)
+            for cell in _group(svg, "node-a").iter()
+            if cell.text
+        }
+        wide = sum(name.count(letter) for letter in "WM")
+        drawn = text_width(name, TABLE_ROW_FONT_SIZE) + wide * TABLE_ROW_FONT_SIZE * 0.1
+
+        assert x["text"] - x[name] > drawn
+
 
 class TestLineEndings:
     @pytest.mark.parametrize("direction", ["LR", "TB"])
@@ -202,6 +224,19 @@ class TestLineEndings:
         assert result.routed_edges[0].points[0][0] > box.x2
         assert result.routed_edges[0].points[-1][0] < box.x
 
+    def test_tables_without_fields_keep_their_lines_straight(self) -> None:
+        counts = "from_count: 1, to_count: 0..*"
+
+        assert (
+            _codes(
+                "type: erd\nnodes: [{id: a}, {id: b}, {id: c}]\nedges:\n"
+                f"  - {{from: a, to: b, {counts}}}\n"
+                f"  - {{from: b, to: c, {counts}}}\n"
+                f"  - {{from: a, to: c, {counts}}}\n"
+            )
+            == []
+        )
+
     @pytest.mark.parametrize("direction", ["LR", "TB"])
     def test_many_endings_on_one_table_stay_apart(self, direction: str) -> None:
         result = _render(
@@ -237,6 +272,37 @@ class TestWrittenCounts:
         assert self._near(whole_box, result.node_boxes["order"])
         assert self._near(part_box, result.node_boxes["line"])
         assert not any(box.overlaps(whole_box) for box in ending_boxes(contains))
+
+    def test_a_count_does_not_cross_its_zones_border(self) -> None:
+        spec = (
+            "type: class\ndirection: LR\nzones: [{id: z}]\n"
+            "nodes: [{id: a, zone: z}, {id: b}]\n"
+            "edges: [{from: a, to: b, from_count: 10..12}]\n"
+        )
+
+        assert _codes(spec) == []
+
+    def test_a_count_cannot_be_read_as_the_next_lines(self) -> None:
+        result = _render(
+            "type: class\n"
+            "nodes: [{id: order}, {id: invoice}, {id: customer}, {id: note}]\n"
+            "edges:\n"
+            "  - {from: order, to: invoice, from_count: 2..5}\n"
+            "  - {from: order, to: customer, from_count: 0..*}\n"
+            "  - {from: order, to: note}\n"
+        )
+
+        def distance(box: Box, routed: RoutedEdge) -> float:
+            return min(
+                box.gap_to(segment_box(start, end))
+                for start, end in pairwise(routed.points)
+            )
+
+        for routed in result.routed_edges:
+            for _, box in count_boxes(routed):
+                own = distance(box, routed)
+                others = [r for r in result.routed_edges if r is not routed]
+                assert all(distance(box, other) >= 2 * own for other in others)
 
     def test_relationship_counts_are_marks_not_text(self) -> None:
         assert "0..*" not in "".join(
@@ -370,6 +436,16 @@ class TestRelationLogic:
             "spec/invalid-count",
         ),
         (
+            "type: class\nnodes: [{id: a}]\nedges: [{from: a, to: a, to_count: 5..2}]\n",
+            "spec/invalid-count",
+        ),
+        ("type: erd\nnodes: [{id: a, fields: 0}]\n", "spec/invalid-member"),
+        ("type: erd\nnodes: [{id: a, fields: [{name: ' '}]}]\n", "spec/invalid-member"),
+        (
+            "nodes: [{id: a}]\nedges: [{from: a, to: a, type: inheritance}]\n",
+            "spec/invalid-edge-type",
+        ),
+        (
             "nodes: [{id: a}]\nedges: [{from: a, to: a, to_count: 1}]\n",
             "spec/undrawn-field",
         ),
@@ -386,7 +462,44 @@ def test_unreadable_specs_are_refused(spec_text: str, code: str) -> None:
     assert raised.value.diagnostic.code == code
 
 
+@pytest.mark.parametrize("members", ["&loop [*loop]", "[.nan]"])
+def test_unprintable_values_still_produce_a_receipt(
+    members: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "spec.yaml"
+    path.write_text(
+        f"type: erd\nnodes: [{{id: a, fields: {members}}}]\n", encoding="utf-8"
+    )
+
+    assert commands.main(["validate", str(path), "--json"]) == 1
+    printed = capsys.readouterr().out
+    assert json.loads(printed)["diagnostics"][0]["code"] == "spec/invalid-member"
+    assert "NaN" not in printed
+
+
+@pytest.mark.parametrize("diagram", ["architecture", "erd"])
+def test_badge_of_an_unlabelled_line_stays_beside_it(diagram: str) -> None:
+    counts = ", from_count: 1, to_count: 1" if diagram == "erd" else ""
+    spec = load_spec(
+        f"type: {diagram}\n"
+        f"sources: [{{id: s, revision: {'a' * 40}, path: x.py, lines: [1, 2]}}]\n"
+        "nodes: [{id: a}, {id: b}]\n"
+        f"edges: [{{from: a, to: b, sources: [s]{counts}}}]\n"
+    )
+    routed = render(spec, _no_icons, source_badges=True).routed_edges[0]
+    badge = edge_text_box(routed)
+    assert badge is not None
+
+    assert badge.gap_to(segment_box(routed.points[0], routed.points[-1])) < 10
+
+
 class TestDrawio:
+    def test_small_header_text_keeps_the_size_it_was_measured_at(self) -> None:
+        cells = _cells("type: class\nnodes: [{id: a, shape: enum, sublabel: v2}]\n")
+        value = cells["node-a"].get("value") or ""
+
+        assert value.count("font-size: 10.5px") == 2
+
     def test_fields_are_rows_of_a_native_list(self) -> None:
         cells = _cells(SHOP)
         entity, row = cells["node-items"], cells["row-items-0"]

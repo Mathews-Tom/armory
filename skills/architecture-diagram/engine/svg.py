@@ -285,7 +285,7 @@ def _table_svg(node: Node, box: Box, source_badges: bool) -> str:
         f'<rect x="{box.x:g}" y="{box.y:g}" width="{box.w:g}" height="{box.h:g}" fill="#FFFFFF" {paint}/>',
         f'<rect x="{box.x:g}" y="{box.y:g}" width="{box.w:g}" height="{table.header_height:g}" fill="{TABLE_HEADER_COLOR}" {paint}/>',
     ]
-    y = box.y + 6
+    y = box.y + table.header_padding
     if table.stereotype:
         parts.append(
             f'<text x="{center:g}" y="{y + 11:g}" font-size="{NODE_SUBLABEL_FONT_SIZE:g}" text-anchor="middle" fill="#6B7280">{table.stereotype}</text>'

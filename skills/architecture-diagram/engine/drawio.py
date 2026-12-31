@@ -180,20 +180,29 @@ def _shape_style(node: Node, box: Box) -> str:
     )
 
 
+def _small_text(text: str) -> str:
+    return (
+        f'<font color="#6B7280" style="font-size: {NODE_SUBLABEL_FONT_SIZE:g}px">'
+        f"{_html_text(text)}</font>"
+    )
+
+
+def _badge_text(source_ids: tuple[str, ...]) -> str:
+    return (
+        f'<font color="#047857" style="font-size: {SOURCE_BADGE_FONT_SIZE:g}px">'
+        f"<b>{source_badge_text(source_ids)}</b></font>"
+    )
+
+
 def _shape_value(node: Node, *, source_badges: bool) -> str:
     if node.shape in MARKER_SHAPES:
         return ""
     # The computed line breaks keep text inside slanted and round outlines.
     text = shape_text(node)
     lines = [f"<b>{_html_text(line)}</b>" for line in text.label]
-    lines += [
-        f'<font color="#6B7280" style="font-size: {NODE_SUBLABEL_FONT_SIZE:g}px">'
-        f"{_html_text(line)}</font>"
-        for line in text.sublabel
-    ]
+    lines += [_small_text(line) for line in text.sublabel]
     if source_badges and node.sources:
-        badge = f"VERIFIED SRC {len(node.sources)}"
-        lines.append(f'<font color="#047857"><b>{badge}</b></font>')
+        lines.append(_badge_text(node.sources))
     return "<br>".join(lines)
 
 
@@ -211,11 +220,11 @@ def _append_table(
     name = f"<b>{_html_text(node.label)}</b>"
     lines = [f"<i>{name}</i>" if node.shape == "abstract" else name]
     if table.stereotype:
-        lines.insert(0, table.stereotype)
+        lines.insert(0, _small_text(table.stereotype))
     if node.sublabel:
-        lines.append(_html_text(node.sublabel))
+        lines.append(_small_text(node.sublabel))
     if badge and node.sources:
-        lines.append(f"VERIFIED SRC {len(node.sources)}")
+        lines.append(_badge_text(node.sources))
     container = _cell(
         node_id,
         "<br>".join(lines),

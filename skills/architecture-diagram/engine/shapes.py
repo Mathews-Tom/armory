@@ -115,10 +115,18 @@ class Table:
 
     stereotype: str
     header_height: int
+    header_padding: int
     groups: list[list[tuple[str, ...]]]
     column_x: list[float]
     width: float
     height: int
+
+
+def _cell_width(text: str, font_size: float) -> float:
+    """Measure one cell; runs of W and M would otherwise reach the next column."""
+    return text_width(text, font_size) + 0.13 * font_size * sum(
+        text.count(wide) for wide in "WM"
+    )
 
 
 def table_layout(node: Node) -> Table:
@@ -142,7 +150,7 @@ def table_layout(node: Node) -> Table:
         is_key = node.shape == "entity" and not column_x
         font_size = TABLE_KEY_FONT_SIZE if is_key else TABLE_ROW_FONT_SIZE
         column_x.append(right)
-        widest = max(text_width(cell, font_size) for cell in column)
+        widest = max(_cell_width(cell, font_size) for cell in column)
         right += widest + _TABLE_COLUMN_GAP if widest else 0
     rows_width = right - _TABLE_COLUMN_GAP + TABLE_PADDING if column_x else 0
 
@@ -159,11 +167,16 @@ def table_layout(node: Node) -> Table:
         header_widths.append(text_width(badge, SOURCE_BADGE_FONT_SIZE))
         header_height += int(SOURCE_BADGE_LINE_H)
 
+    padding = _TABLE_HEADER_PADDING
+    if not groups and header_height < _MIN_HEIGHT:
+        padding += (_MIN_HEIGHT - header_height) // 2
+        header_height = _MIN_HEIGHT
     row_count = sum(len(group) for group in groups)
     rule_count = max(len(groups) - 1, 0)
     return Table(
         stereotype=stereotype,
         header_height=header_height,
+        header_padding=padding,
         groups=groups,
         column_x=column_x,
         width=max(_MIN_TABLE_WIDTH, max(header_widths) + 2 * _PADDING_X, rows_width),
