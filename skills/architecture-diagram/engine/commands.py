@@ -217,9 +217,9 @@ def _render_candidate(
 ) -> tuple[Spec | None, RenderResult | None, bytes | None, list[Diagnostic]]:
     try:
         spec = load_spec(spec_text)
+        result = render(spec, lookup, quality=quality, source_badges=source_badges)
     except SpecError as exc:
         return None, None, None, [exc.diagnostic]
-    result = render(spec, lookup, quality=quality, source_badges=source_badges)
     return spec, result, result.svg.encode("utf-8"), result.diagnostics
 
 

@@ -23,6 +23,7 @@ from .routing import (
 MIN_ROUTE_SEGMENT = 8.0
 NODE_ROUTE_CLEARANCE = 2.0
 PROPER_CROSSING_EPSILON = 1e-4
+LAYOUT_BUG_FIX = "check that ids are unique, then report this as a layout bug"
 MIN_AMBIGUOUS_CORRIDOR = 8.0
 
 
@@ -461,10 +462,7 @@ def check_layout(
                             first_id: box_evidence(node_boxes[first_id]),
                             second_id: box_evidence(node_boxes[second_id]),
                         },
-                        supported_fixes=(
-                            "split the two nodes across different ranks by adding an edge between them",
-                            "remove one of the duplicated nodes",
-                        ),
+                        supported_fixes=(LAYOUT_BUG_FIX,),
                     )
                 )
     for node in spec.nodes:
@@ -492,10 +490,7 @@ def check_layout(
                         "node_box": box_evidence(node_boxes[node.id]),
                         "zone_box": box_evidence(zone_box),
                     },
-                    supported_fixes=(
-                        "set the node's `zone` if it does belong inside",
-                        "connect the node so it ranks before or after the zone's members",
-                    ),
+                    supported_fixes=(LAYOUT_BUG_FIX,),
                 )
             )
     zone_ids = list(zone_boxes)
@@ -517,11 +512,7 @@ def check_layout(
                             first_id: box_evidence(zone_boxes[first_id]),
                             second_id: box_evidence(zone_boxes[second_id]),
                         },
-                        supported_fixes=(
-                            "list each zone's member nodes contiguously in `nodes`",
-                            "correct the `zone` field on the interleaved nodes",
-                            "nest one zone inside the other via `parent` if containment was intended",
-                        ),
+                        supported_fixes=(LAYOUT_BUG_FIX,),
                     )
                 )
     return findings

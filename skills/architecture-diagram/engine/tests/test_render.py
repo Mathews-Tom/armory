@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ElementTree
 
 import pytest
 
-from engine import commands, fetch_icons
+from engine import commands, fetch_icons, fetch_layout
 from engine.diagnostics import (
     Diagnostic,
     apply_quality_profile,
@@ -30,18 +30,12 @@ from engine.geometry_checks import (
     check_route_rhythm,
 )
 from engine.layout import (
-    COL_GAP,
     ICON,
     NODE_W,
-    ROW_GAP,
     Box,
-    assign_ranks,
     box_evidence,
-    compute_positions,
-    compute_zone_boxes,
     icon_box,
     node_ink_boxes,
-    order_within_ranks,
     text_width,
 )
 from engine.icons import (
@@ -50,9 +44,16 @@ from engine.icons import (
     CompositeIconLookup,
     IconRef,
 )
-from engine.model import Edge, Node, Spec
+from engine.model import Edge
 from engine.receipts import RECEIPT_SCHEMA_VERSION, sha256
-from engine.routing import RoutedEdge, edge_label_box, edge_text_box, route_edges
+from engine.routing import (
+    PortSide,
+    RoutedEdge,
+    edge_label_box,
+    edge_text_box,
+    segment_box,
+    straighten_route,
+)
 from engine.spec import SpecError, load_spec
 from engine.svg import check_editability
 from engine.pipeline import render as do_render
@@ -204,44 +205,57 @@ class TestLoadSpec:
         assert spec.edges[0].type == "default"
 
 
-class TestRanking:
-    def test_linear_chain_gets_increasing_ranks(self) -> None:
-        spec = load_spec(LINEAR_SPEC)
-        rank = assign_ranks(spec)
-        assert rank["a"] == 0
-        assert rank["b"] == 1
-        assert rank["c"] == 2
+def _render_boxes(spec_text: str) -> dict[str, Box]:
+    return do_render(load_spec(spec_text), _icon_lookup).node_boxes
 
-    def test_disconnected_node_stays_at_rank_zero(self) -> None:
-        spec = load_spec("nodes:\n  - id: a\n  - id: b\n")
-        rank = assign_ranks(spec)
-        assert rank == {"a": 0, "b": 0}
 
-    def test_fan_out_shares_source_rank_plus_one(self) -> None:
-        spec_text = "nodes:\n  - id: a\n  - id: b\n  - id: c\nedges:\n  - from: a\n    to: b\n  - from: a\n    to: c\n"
-        spec = load_spec(spec_text)
-        rank = assign_ranks(spec)
-        assert rank["a"] == 0
-        assert rank["b"] == 1
-        assert rank["c"] == 1
+class TestPlacement:
+    def test_lr_flows_left_to_right(self) -> None:
+        boxes = _render_boxes(LINEAR_SPEC)
 
-    def test_cycle_does_not_hang_and_terminates(self) -> None:
-        spec_text = "nodes:\n  - id: a\n  - id: b\nedges:\n  - from: a\n    to: b\n  - from: b\n    to: a\n"
-        spec = load_spec(spec_text)
-        rank = assign_ranks(spec)  # must return, not loop forever
-        assert set(rank) == {"a", "b"}
+        assert boxes["a"].x2 < boxes["b"].x and boxes["b"].x2 < boxes["c"].x
+
+    def test_tb_flows_top_to_bottom(self) -> None:
+        boxes = _render_boxes("direction: TB\n" + LINEAR_SPEC)
+
+        assert boxes["a"].y2 < boxes["b"].y and boxes["b"].y2 < boxes["c"].y
 
     def test_loop_starts_at_its_first_authored_step(self) -> None:
-        spec = load_spec(LOOP_SPEC)
+        boxes = _render_boxes(LOOP_SPEC)
 
-        assert assign_ranks(spec) == {
-            "start": 0,
-            "check": 1,
-            "review": 2,
-            "approve": 2,
-            "reject": 3,
-            "refund": 3,
-        }
+        assert boxes["start"].y == min(box.y for box in boxes.values())
+        assert boxes["start"].y2 < boxes["check"].y
+        assert boxes["check"].y2 < boxes["review"].y
+
+    @pytest.mark.parametrize(
+        ("spec_text", "first", "second"),
+        [
+            (
+                (
+                    "zones: [{id: vpc}]\n"
+                    "nodes: [{id: app, zone: vpc}, {id: stripe}]\n"
+                    "edges: [{from: app, to: stripe}, {from: stripe, to: app}]\n"
+                ),
+                "app",
+                "stripe",
+            ),
+            (
+                (
+                    "zones: [{id: inner}, {id: edge}]\n"
+                    "nodes: [{id: gw, zone: edge}, {id: svc, zone: inner}, {id: cdn, zone: edge}]\n"
+                    "edges: [{from: gw, to: svc}, {from: svc, to: cdn}]\n"
+                ),
+                "gw",
+                "svc",
+            ),
+        ],
+    )
+    def test_loop_through_a_zone_starts_where_it_was_authored(
+        self, spec_text: str, first: str, second: str
+    ) -> None:
+        boxes = _render_boxes(spec_text)
+
+        assert boxes[first].x2 < boxes[second].x
 
     def test_loop_does_not_inflate_the_canvas(self) -> None:
         looped = do_render(load_spec(LOOP_SPEC), _icon_lookup)
@@ -249,94 +263,52 @@ class TestRanking:
             load_spec(LOOP_SPEC.replace(LOOP_CLOSING_EDGE, "")), _icon_lookup
         )
 
-        assert _svg_size(looped.svg) == _svg_size(without_loop.svg)
+        looped_height = float(_svg_size(looped.svg)[1] or 0)
+        assert looped_height < 1.2 * float(_svg_size(without_loop.svg)[1] or 0)
 
-    def test_longest_path_wins_over_shorter_path(self) -> None:
-        # a->c direct (rank 1) and a->b->c (rank 2) — c must take the longer path's rank
-        spec_text = (
-            "nodes:\n  - id: a\n  - id: b\n  - id: c\n"
-            "edges:\n  - from: a\n    to: b\n  - from: b\n    to: c\n  - from: a\n    to: c\n"
-        )
-        spec = load_spec(spec_text)
-        rank = assign_ranks(spec)
-        assert rank["c"] == 2
-
-
-class TestOrdering:
-    def test_single_rank_gets_sequential_orders(self) -> None:
-        spec = load_spec("nodes:\n  - id: a\n  - id: b\n  - id: c\n")
-        rank = assign_ranks(spec)
-        order = order_within_ranks(spec, rank)
-        assert sorted(order.values()) == [0, 1, 2]
-
-    def test_deterministic_across_runs(self) -> None:
-        spec = load_spec(LINEAR_SPEC)
-        rank = assign_ranks(spec)
-        o1 = order_within_ranks(spec, rank)
-        o2 = order_within_ranks(spec, rank)
-        assert o1 == o2
-
-
-class TestPositions:
-    def test_lr_increases_x_with_rank(self) -> None:
-        spec = load_spec(LINEAR_SPEC)
-        rank = assign_ranks(spec)
-        order = order_within_ranks(spec, rank)
-        boxes = compute_positions(spec, rank, order)
-        assert boxes["a"].x < boxes["b"].x < boxes["c"].x
-
-    def test_tb_increases_y_with_rank(self) -> None:
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    def test_external_node_stays_outside_the_zone_its_peers_share(
+        self, direction: str
+    ) -> None:
         spec = load_spec(
-            LINEAR_SPEC.replace("provider: aws", "provider: aws\ndirection: TB")
+            f"direction: {direction}\n"
+            "zones:\n  - id: core\n"
+            "nodes:\n"
+            "  - id: web\n"
+            "  - {id: api, zone: core}\n"
+            "  - {id: worker, zone: core}\n"
+            "  - {id: store, zone: core}\n"
+            "  - id: carrier\n"
+            "edges:\n"
+            "  - {from: web, to: api, label: HTTPS}\n"
+            "  - {from: api, to: worker, label: enqueue}\n"
+            "  - {from: api, to: store, label: write}\n"
+            "  - {from: worker, to: store, label: update}\n"
+            "  - {from: worker, to: carrier, label: ship}\n"
         )
-        rank = assign_ranks(spec)
-        order = order_within_ranks(spec, rank)
-        boxes = compute_positions(spec, rank, order)
-        assert boxes["a"].y < boxes["b"].y < boxes["c"].y
 
-    def test_no_two_nodes_overlap_in_a_fan_out(self) -> None:
-        spec_text = "nodes:\n  - id: a\n  - id: b\n  - id: c\n  - id: d\nedges:\n  - from: a\n    to: b\n  - from: a\n    to: c\n  - from: a\n    to: d\n"
-        spec = load_spec(spec_text)
-        rank = assign_ranks(spec)
-        order = order_within_ranks(spec, rank)
-        boxes = compute_positions(spec, rank, order)
-        assert check_layout(spec, boxes, {}) == []
+        result = do_render(spec, _icon_lookup, "showcase")
 
+        core = result.zone_boxes["core"]
+        assert [d.code for d in result.diagnostics] == []
+        for outside in ("web", "carrier"):
+            assert not core.overlaps(result.node_boxes[outside])
+        for inside in ("api", "worker", "store"):
+            box = result.node_boxes[inside]
+            assert core.x < box.x and box.x2 < core.x2
+            assert core.y < box.y and box.y2 < core.y2
 
-class TestZoneBoxes:
-    def test_zone_bbox_contains_all_members(self) -> None:
-        spec = load_spec(ZONED_SPEC)
-        rank = assign_ranks(spec)
-        order = order_within_ranks(spec, rank)
-        node_boxes = compute_positions(spec, rank, order)
-        zone_boxes = compute_zone_boxes(spec, node_boxes)
-        vpc = zone_boxes["vpc"]
-        for nid in ("inside1", "inside2"):
-            b = node_boxes[nid]
-            assert vpc.x <= b.x and b.x2 <= vpc.x2
-            assert vpc.y <= b.y and b.y2 <= vpc.y2
-
-    def test_empty_zone_raises(self) -> None:
-        spec = load_spec("zones:\n  - id: z\nnodes:\n  - id: a\n")
-        rank = assign_ranks(spec)
-        order = order_within_ranks(spec, rank)
-        node_boxes = compute_positions(spec, rank, order)
-        with pytest.raises(SpecError, match="no member nodes"):
-            compute_zone_boxes(spec, node_boxes)
-
-    def test_nested_zone_bbox_contains_child_zone(self) -> None:
-        spec_text = (
-            "zones:\n  - id: outer\n  - id: inner\n    parent: outer\n"
-            "nodes:\n  - id: a\n    zone: inner\n"
+    def test_nested_zone_is_drawn_inside_its_parent(self) -> None:
+        spec = load_spec(
+            "zones:\n  - id: outer\n  - {id: inner, parent: outer}\n"
+            "nodes:\n  - {id: a, zone: inner}\n"
         )
-        spec = load_spec(spec_text)
-        rank = assign_ranks(spec)
-        order = order_within_ranks(spec, rank)
-        node_boxes = compute_positions(spec, rank, order)
-        zone_boxes = compute_zone_boxes(spec, node_boxes)
-        outer, inner = zone_boxes["outer"], zone_boxes["inner"]
-        assert outer.x <= inner.x and inner.x2 <= outer.x2
-        assert outer.y <= inner.y and inner.y2 <= outer.y2
+
+        zones = do_render(spec, _icon_lookup).zone_boxes
+
+        outer, inner = zones["outer"], zones["inner"]
+        assert outer.x < inner.x and inner.x2 < outer.x2
+        assert outer.y < inner.y and inner.y2 < outer.y2
 
 
 class TestBox:
@@ -354,249 +326,151 @@ class TestBox:
 
 
 class TestRouting:
-    def test_same_rank_edge_is_straight(self) -> None:
-        boxes = {"a": Box(0, 0, 120, 118), "b": Box(200, 0, 120, 118)}
-        spec2 = Spec(
-            title="",
-            direction="LR",
-            provider="generic",
-            nodes=[Node("a", "A"), Node("b", "B")],
-            zones=[],
-            edges=[Edge("a", "b")],
-        )
-        routed = route_edges(spec2, boxes, {})
-        assert routed[0].path_d.count("L") == 1  # one segment, no bend
-
-    def test_different_rank_edge_has_one_bend(self) -> None:
-        boxes = {"a": Box(0, 0, 120, 118), "b": Box(200, 200, 120, 118)}
-        spec2 = Spec(
-            title="",
-            direction="LR",
-            provider="generic",
-            nodes=[Node("a", "A"), Node("b", "B")],
-            zones=[],
-            edges=[Edge("a", "b")],
-        )
-        routed = route_edges(spec2, boxes, {})
-        assert routed[0].path_d.count("L") == 3  # exactly one bend: 3 segments
-
-    def test_parallel_edges_get_offset_lanes(self) -> None:
-        boxes = {
-            "a": Box(0, 0, 120, 118),
-            "b": Box(200, 200, 120, 118),
-            "c": Box(0, 400, 120, 118),
-            "d": Box(200, 600, 120, 118),
-        }
-        spec2 = Spec(
-            title="",
-            direction="LR",
-            provider="generic",
-            nodes=[Node("a", "A"), Node("b", "B"), Node("c", "C"), Node("d", "D")],
-            zones=[],
-            edges=[Edge("a", "b"), Edge("c", "d")],
-        )
-        routed = route_edges(spec2, boxes, {})
-        assert routed[0].path_d != routed[1].path_d
-
-    def test_dense_fan_out_corridor_stays_within_the_gap_tb(self) -> None:
-        """Regression test for a real bug found while showcasing the tool:
-        one TB source fanning out to 4 same-rank targets pushed the 3rd/4th
-        parallel lane offset past ROW_GAP, drawing those horizontal jog
-        segments through the target row's node bodies instead of the gap
-        above them (verified visually — the 'query'/'fetch secrets' labels
-        rendered on top of unrelated icons). Every corridor's horizontal
-        segment must sit strictly above the target row's top edge."""
-        source = Box(1000, 0, 120, 118)  # deliberately x-misaligned with every target
-        targets = {
-            "b": Box(0, ROW_GAP + 118, 120, 118),
-            "c": Box(140, ROW_GAP + 118, 120, 118),
-            "d": Box(280, ROW_GAP + 118, 120, 118),
-            "e": Box(420, ROW_GAP + 118, 120, 118),
-        }
-        boxes = {"a": source, **targets}
-        spec2 = Spec(
-            title="",
-            direction="TB",
-            provider="generic",
-            nodes=[Node("a", "A"), *(Node(k, k.upper()) for k in targets)],
-            zones=[],
-            edges=[Edge("a", k) for k in targets],
-        )
-        routed = route_edges(spec2, boxes, {})
-        target_row_top = min(b.y for b in targets.values())
-        for r in routed:
-            points = [
-                tuple(float(v) for v in tok.split(","))
-                for tok in r.path_d.replace("M", "L").split("L")
-                if tok.strip()
-            ]
-            assert len(points) == 4, f"expected a bent 4-point path, got {r.path_d}"
-            corridor_y = points[1][1]  # the horizontal jog's height
-            assert corridor_y < target_row_top, (
-                f"edge {r.edge.src}->{r.edge.dst} corridor (y={corridor_y}) reaches into the "
-                f"target row (top={target_row_top}): {r.path_d}"
-            )
-
-    def test_dense_fan_out_corridor_stays_within_the_gap_lr(self) -> None:
-        """Same regression, LR direction: corridor x-offsets must sit
-        strictly left of the target column."""
-        source = Box(0, 1000, 120, 118)  # deliberately y-misaligned with every target
-        targets = {
-            k: Box(COL_GAP + 120, i * 140, 120, 118)
-            for i, k in enumerate("bcdefghi")  # 8 targets: guarantees overflow
-        }  # against COL_GAP even under the old unclamped-lane-offset formula
-        boxes = {"a": source, **targets}
-        spec2 = Spec(
-            title="",
-            direction="LR",
-            provider="generic",
-            nodes=[Node("a", "A"), *(Node(k, k.upper()) for k in targets)],
-            zones=[],
-            edges=[Edge("a", k) for k in targets],
-        )
-        routed = route_edges(spec2, boxes, {})
-        target_col_left = min(b.x for b in targets.values())
-        for r in routed:
-            points = [
-                tuple(float(v) for v in tok.split(","))
-                for tok in r.path_d.replace("M", "L").split("L")
-                if tok.strip()
-            ]
-            assert len(points) == 4, f"expected a bent 4-point path, got {r.path_d}"
-            corridor_x = points[1][0]  # the vertical jog's position
-            assert corridor_x < target_col_left, (
-                f"edge {r.edge.src}->{r.edge.dst} corridor (x={corridor_x}) reaches into the "
-                f"target column (left={target_col_left}): {r.path_d}"
-            )
-
-    def test_lr_edge_anchors_at_icon_vertical_center_not_full_box_center(
-        self,
-    ) -> None:
-        """Regression test for a real bug found while building showcase
-        diagrams: the icon is drawn 64x64 flush against the top of its
-        wider 120x118 node box (icon + two label lines below it), but
-        route_edges anchored on the *full* box's vertical center
-        (box.y + box.h/2), which sits 27px below the icon's true center —
-        on the icon's bottom edge, not through its middle. Edges must
-        anchor on the icon's own center, derived via `icon_box`."""
-        boxes = {"a": Box(0, 0, 120, 118), "b": Box(200, 0, 120, 118)}
-        spec2 = Spec(
-            title="",
-            direction="LR",
-            provider="generic",
-            nodes=[Node("a", "A"), Node("b", "B")],
-            zones=[],
-            edges=[Edge("a", "b")],
-        )
-        routed = route_edges(spec2, boxes, {})
-        expected_y = icon_box(boxes["a"]).y + ICON / 2
-        assert expected_y == icon_box(boxes["b"]).y + ICON / 2
-        for tok in routed[0].path_d.replace("M", "L").split("L"):
-            if not tok.strip():
-                continue
-            y = float(tok.split(",")[1])
-            assert y == pytest.approx(expected_y), (
-                f"edge should ride through the icon's vertical center "
-                f"({expected_y}), not the full box's ({boxes['a'].y + boxes['a'].h / 2}): {routed[0].path_d}"
-            )
-
-    def test_tb_edge_anchors_at_icon_horizontal_center_not_full_box_center(
-        self,
-    ) -> None:
-        """TB counterpart: the icon is horizontally centered within the
-        wider node box (to match its centered label), so edges must anchor
-        on that centered x, which happens to coincide with the full box's
-        center too — assert route_edges uses `icon_box`'s x, confirming
-        the LR/TB anchor logic is symmetric on the axis each direction
-        actually needs to get right."""
-        boxes = {"a": Box(0, 0, 120, 118), "b": Box(0, 200, 120, 118)}
-        spec2 = Spec(
-            title="",
-            direction="TB",
-            provider="generic",
-            nodes=[Node("a", "A"), Node("b", "B")],
-            zones=[],
-            edges=[Edge("a", "b")],
-        )
-        routed = route_edges(spec2, boxes, {})
-        expected_x = icon_box(boxes["a"]).x + ICON / 2
-        for tok in routed[0].path_d.replace("M", "L").split("L"):
-            if not tok.strip():
-                continue
-            x = float(tok.split(",")[0])
-            assert x == pytest.approx(expected_x)
-
-    def test_five_way_fan_out_uses_distinct_spaced_source_ports(self) -> None:
-        boxes = {
-            "a": Box(0, 0, 120, 118),
-            **{
-                node_id: Box(240, index * 140, 120, 118)
-                for index, node_id in enumerate("bcdef")
-            },
-        }
-        spec2 = Spec(
-            title="",
-            direction="LR",
-            provider="generic",
-            nodes=[
-                Node("a", "A"),
-                *(Node(node_id, node_id.upper()) for node_id in "bcdef"),
-            ],
-            zones=[],
-            edges=[Edge("a", node_id) for node_id in "bcdef"],
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    def test_every_line_attaches_to_both_icons(self, direction: str) -> None:
+        targets = "bcdef"
+        spec = load_spec(
+            f"direction: {direction}\n"
+            "nodes:\n  - {id: a, sublabel: hub}\n"
+            + "".join(f"  - id: {target}\n" for target in targets)
+            + "edges:\n  - {from: a, to: a}\n"
+            + "".join(f"  - {{from: a, to: {target}}}\n" for target in targets)
         )
 
-        routed = route_edges(spec2, boxes, {})
+        result = do_render(spec, _icon_lookup)
 
-        starts = [route.points[0] for route in routed]
-        assert len(set(starts)) == 5
-        assert sorted(y for _, y in starts) == [16, 24, 32, 40, 48]
-
-    def test_facing_lone_ports_remerge_into_a_straight_hop(self) -> None:
-        boxes = {"a": Box(0, 0, 120, 118), "b": Box(200, 8, 120, 118)}
-        spec2 = Spec(
-            title="",
-            direction="LR",
-            provider="generic",
-            nodes=[Node("a", "A"), Node("b", "B")],
-            zones=[],
-            edges=[Edge("a", "b")],
-        )
-
-        route = route_edges(spec2, boxes, {})[0]
-
-        assert route.points == ((92, 36), (222, 36))
-
-    def test_small_shared_port_delta_uses_a_rhythm_bridge(self) -> None:
-        boxes = {
-            "a": Box(0, 0, 120, 118),
-            "b": Box(200, 7.5, 120, 118),
-            "c": Box(200, 200, 120, 118),
-        }
-        spec2 = Spec(
-            title="",
-            direction="LR",
-            provider="generic",
-            nodes=[Node("a", "A"), Node("b", "B"), Node("c", "C")],
-            zones=[],
-            edges=[Edge("a", "b"), Edge("a", "c")],
-        )
-
-        route = route_edges(spec2, boxes, {})[0]
-
-        assert len(route.points) == 6
-        assert check_route_rhythm([route]) == []
+        axis = 0 if direction == "TB" else 1
+        for routed in result.routed_edges:
+            for node_id, point in (
+                (routed.edge.src, routed.points[0]),
+                (routed.edge.dst, routed.points[-1]),
+            ):
+                icon = icon_box(result.node_boxes[node_id])
+                low = (icon.x, icon.y)[axis]
+                assert low < point[axis] < low + ICON
+        starts = [r.points[0][axis] for r in result.routed_edges]
+        assert len(set(starts)) == len(starts)
 
     def test_same_spec_renders_byte_identically_across_runs(self) -> None:
-        spec = load_spec(
-            "nodes:\n  - id: a\n  - id: b\n  - id: c\n"
-            "edges:\n  - from: a\n    to: b\n  - from: a\n    to: c\n"
-        )
+        spec = load_spec(LOOP_SPEC)
 
         first = do_render(spec, _icon_lookup)
         second = do_render(spec, _icon_lookup)
 
         assert first.svg == second.svg
+
+    def test_parallel_opposite_and_self_connections_stay_readable(self) -> None:
+        spec = load_spec(
+            "nodes:\n  - id: a\n  - id: b\n"
+            "edges:\n"
+            "  - {from: a, to: b, label: request}\n"
+            "  - {from: a, to: b, label: telemetry}\n"
+            "  - {from: b, to: a, label: push}\n"
+            "  - {from: b, to: b, label: retry}\n"
+        )
+
+        result = do_render(spec, _icon_lookup, "showcase")
+
+        assert [d.code for d in result.diagnostics] == []
+
+
+class TestStraightenRoute:
+    ANYWHERE = PortSide(-1000, 1000, ())
+    NOWHERE = PortSide(1, 0, ())
+
+    def test_removes_a_step_too_short_to_read_as_a_turn(self) -> None:
+        points = [(0.0, 0.0), (50.0, 0.0), (50.0, 6.0), (100.0, 6.0)]
+
+        route = straighten_route(points, self.ANYWHERE, self.ANYWHERE, [])
+
+        assert route == ((0, 6), (100, 6))
+
+    def test_keeps_a_readable_step(self) -> None:
+        points = [(0.0, 0.0), (50.0, 0.0), (50.0, 16.0), (100.0, 16.0)]
+
+        assert straighten_route(points, self.ANYWHERE, self.ANYWHERE, []) == tuple(
+            points
+        )
+
+    def test_moves_the_end_whose_new_position_is_free(self) -> None:
+        points = [(0.0, 0.0), (50.0, 0.0), (50.0, 6.0), (100.0, 6.0)]
+        start_crowded = PortSide(-1000, 1000, (14.0,))
+
+        route = straighten_route(points, start_crowded, self.ANYWHERE, [])
+
+        assert route == ((0, 0), (100, 0))
+
+    def test_keeps_the_step_when_neither_end_can_move(self) -> None:
+        points = [(0.0, 0.0), (50.0, 0.0), (50.0, 6.0), (100.0, 6.0)]
+
+        assert straighten_route(points, self.NOWHERE, self.NOWHERE, []) == tuple(points)
+
+    def test_keeps_the_step_that_separates_two_lines(self) -> None:
+        points = [(0.0, 0.0), (0.0, 46.0), (90.0, 46.0), (90.0, 32.0), (200.0, 32.0)]
+        points += [(200.0, 90.0)]
+        other = [(0.0, 32.0), (60.0, 32.0)]
+
+        crowded = straighten_route(points, self.ANYWHERE, self.ANYWHERE, [other])
+        alone = straighten_route(points, self.ANYWHERE, self.ANYWHERE, [])
+
+        assert crowded == ((0, 0), (0, 46), (200, 46), (200, 90))
+        assert alone == ((0, 0), (0, 32), (200, 32), (200, 90))
+
+    def test_absorbs_subpixel_slant(self) -> None:
+        points = [(0.0, 0.0), (50.0, 0.0), (50.0, 40.0), (100.0, 41.0)]
+
+        route = straighten_route(points, self.ANYWHERE, self.ANYWHERE, [])
+
+        assert route == ((0, 0), (50, 0), (50, 41), (100, 41))
+
+
+class TestLayoutEngineAvailability:
+    SPEC = "nodes:\n  - id: a\n"
+
+    def _code(self) -> str:
+        with pytest.raises(SpecError) as raised:
+            do_render(load_spec(self.SPEC), _icon_lookup)
+        return raised.value.diagnostic.code
+
+    def test_missing_node_is_coded(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("PATH", "")
+
+        assert self._code() == "engine/node-missing"
+
+    def test_uninstalled_engine_names_the_install_command(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+
+        with pytest.raises(SpecError) as raised:
+            do_render(load_spec(self.SPEC), _icon_lookup)
+
+        assert raised.value.diagnostic.code == "engine/not-installed"
+        assert (
+            fetch_layout.INSTALL_COMMAND in raised.value.diagnostic.supported_fixes[0]
+        )
+
+    def test_altered_engine_is_never_executed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+        marker = tmp_path / "executed"
+        bundle = fetch_layout.bundle_path()
+        bundle.parent.mkdir(parents=True)
+        bundle.write_text(f"require('fs').writeFileSync({str(marker)!r}, '')")
+
+        assert self._code() == "engine/not-installed"
+        assert not marker.exists()
+
+    def test_download_with_a_wrong_digest_installs_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        target = tmp_path / "elk.bundled.js"
+
+        with pytest.raises(fetch_layout.LayoutEngineDownloadError, match="digest"):
+            fetch_layout.install(b"not the pinned archive", target)
+
+        assert list(tmp_path.iterdir()) == []
 
 
 class TestEdgeThroughNode:
@@ -839,6 +713,27 @@ class TestEdgeLabelVisibility:
         for node in spec.nodes:
             for ink in node_ink_boxes(node, result.node_boxes[node.id]):
                 assert not badge.overlaps(ink)
+
+    @pytest.mark.parametrize("label", ["go", ""])
+    def test_source_badges_on_parallel_edges_stay_clear_of_lines(
+        self, label: str
+    ) -> None:
+        spec = load_spec(
+            "direction: TB\n"
+            "sources:\n"
+            f"  - {{id: s, revision: '{'a' * 40}', path: x.py, lines: [1, 2]}}\n"
+            "nodes: [{id: a}, {id: b}]\n"
+            "edges:\n" + f"  - {{from: a, to: b, label: '{label}', sources: [s]}}\n" * 3
+        )
+
+        routes = do_render(spec, _icon_lookup, source_badges=True).routed_edges
+
+        for badged in routes:
+            text = edge_text_box(badged)
+            assert text is not None
+            for routed in routes:
+                for start, end in zip(routed.points, routed.points[1:]):
+                    assert text.gap_to(segment_box(start, end)) > 0
 
     @pytest.mark.parametrize("direction", ["LR", "TB"])
     def test_sources_take_no_space_until_badges_are_drawn(self, direction: str) -> None:
@@ -1109,30 +1004,20 @@ edges:
 
 
 class TestZoneOverlapAssertion:
-    def test_sibling_zones_scattered_across_columns_are_flagged(self) -> None:
-        # a,c in zone1; b,d in zone2 but interleaved in rank/order so the
-        # zone bboxes end up overlapping — this must be caught, not silently shipped.
-        spec_text = (
+    def test_overlapping_sibling_zones_are_reported_once(self) -> None:
+        spec = load_spec(
             "zones:\n  - id: z1\n  - id: z2\n"
-            "nodes:\n"
-            "  - id: a\n    zone: z1\n"
-            "  - id: b\n    zone: z2\n"
-            "  - id: c\n    zone: z1\n"
-            "  - id: d\n    zone: z2\n"
-            "edges:\n"
-            "  - from: a\n    to: b\n"
-            "  - from: b\n    to: c\n"
-            "  - from: c\n    to: d\n"
+            "nodes:\n  - {id: a, zone: z1}\n  - {id: b, zone: z2}\n"
         )
-        spec = load_spec(spec_text)
-        rank = assign_ranks(spec)
-        order = order_within_ranks(spec, rank)
-        node_boxes = compute_positions(spec, rank, order)
-        zone_boxes = compute_zone_boxes(spec, node_boxes)
+        node_boxes = {"a": Box(20, 20, 120, 94), "b": Box(160, 20, 120, 94)}
+        zone_boxes = {"z1": Box(0, 0, 200, 140), "z2": Box(140, 0, 200, 140)}
+
         found = check_layout(spec, node_boxes, zone_boxes)
-        assert [d.code for d in found] == ["layout/zone-overlap"]
+
+        assert [(d.code, d.severity) for d in found] == [
+            ("layout/zone-overlap", "error")
+        ]
         assert sorted(found[0].subject["zones"]) == ["z1", "z2"]
-        assert found[0].severity == "error"
 
 
 class TestForeignNodeInZone:
@@ -1167,7 +1052,7 @@ class TestForeignNodeInZone:
             "carrier": Box(520, 100, 120, 118),
         }
 
-        found = check_layout(spec, boxes, compute_zone_boxes(spec, boxes))
+        found = check_layout(spec, boxes, {"core": Box(78, 52, 584, 450)})
 
         assert [(d.code, d.severity) for d in found] == [
             ("layout/foreign-node-in-zone", "error")
@@ -1181,7 +1066,9 @@ class TestForeignNodeInZone:
         )
         boxes = {"a": Box(100, 100, 120, 118)}
 
-        assert check_layout(spec, boxes, compute_zone_boxes(spec, boxes)) == []
+        zones = {"outer": Box(30, 10, 260, 260), "inner": Box(70, 60, 180, 180)}
+
+        assert check_layout(spec, boxes, zones) == []
 
 
 class TestRealIconCacheIntegration:
@@ -1437,15 +1324,24 @@ class TestSpecErrorCodes:
         assert exc.value.diagnostic.severity == "error"
         assert exc.value.diagnostic.supported_fixes
 
-    def test_empty_zone_is_coded_at_geometry_time(self) -> None:
-        spec = load_spec("zones:\n  - id: z\nnodes:\n  - id: a\n")
-        rank = assign_ranks(spec)
-        order = order_within_ranks(spec, rank)
-        node_boxes = compute_positions(spec, rank, order)
-        with pytest.raises(SpecError) as exc:
-            compute_zone_boxes(spec, node_boxes)
-        assert exc.value.diagnostic.code == "spec/empty-zone"
-        assert exc.value.diagnostic.subject == {"zone": "z"}
+    @pytest.mark.parametrize(
+        ("zones", "code"),
+        [
+            ("  - id: z\n", "spec/empty-zone"),
+            ("  - {id: x, parent: y}\n  - {id: y, parent: x}\n", "spec/zone-cycle"),
+        ],
+    )
+    def test_undrawable_zones_are_coded_at_the_command_line(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], zones: str, code: str
+    ) -> None:
+        spec_path = tmp_path / "spec.yaml"
+        spec_path.write_text(f"zones:\n{zones}nodes:\n  - id: a\n")
+
+        exit_code = commands.main(["validate", str(spec_path), "--json"])
+
+        assert exit_code == commands.EXIT_FAILURE
+        diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+        assert [d["code"] for d in diagnostics] == [code]
 
     def test_message_stays_human_readable(self) -> None:
         with pytest.raises(SpecError, match="spec has no nodes"):

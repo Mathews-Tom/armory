@@ -21,17 +21,12 @@ from .geometry_checks import (
     check_proper_crossings,
     check_route_rhythm,
 )
+from .elk import compute_layout
 from .icons import IconCacheError, IconLookup, IconRef
-from .layout import (
-    Box,
-    assign_ranks,
-    compute_positions,
-    compute_zone_boxes,
-    order_within_ranks,
-)
+from .layout import Box
 from .model import Spec
 from .profile import check_deployment_profile
-from .routing import RoutedEdge, route_edges
+from .routing import RoutedEdge
 from .svg import check_editability, emit_svg
 
 
@@ -72,12 +67,10 @@ def render(
         spec = _without_sources(spec)
     diagnostics: list[Diagnostic] = []
     diagnostics += check_deployment_profile(spec)
-    rank = assign_ranks(spec)
-    order = order_within_ranks(spec, rank)
-    node_boxes = compute_positions(spec, rank, order)
-    zone_boxes = compute_zone_boxes(spec, node_boxes) if spec.zones else {}
+    layout = compute_layout(spec)
+    node_boxes, zone_boxes = layout.node_boxes, layout.zone_boxes
+    routed_edges = layout.routed_edges
     diagnostics += check_layout(spec, node_boxes, zone_boxes)
-    routed_edges = route_edges(spec, node_boxes, zone_boxes)
     diagnostics += check_route_rhythm(routed_edges)
     diagnostics += check_edge_through_node(node_boxes, routed_edges)
     diagnostics += check_proper_crossings(routed_edges)
