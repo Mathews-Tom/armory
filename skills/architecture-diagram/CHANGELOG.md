@@ -1,5 +1,15 @@
 # Changelog — Architecture Diagram
 
+## 3.2.0
+
+- New `type: erd`: entities with typed fields and primary, foreign and unique keys, joined by relationships whose `from_count` and `to_count` are drawn as crow's feet.
+- New `type: class`: classes, interfaces, abstract classes and enums with attributes and methods, joined by association, dependency, inheritance, realization, aggregation or composition. Parents are placed before their children, and counts are written at each end.
+- New blocking `relation/*` findings: missing counts, references to missing fields or unconnected entities, counts that contradict a foreign key, the wrong line to a parent, and inheritance loops.
+- draw.io companions use its native lists, crow's feet and UML line endings.
+- Fixed: draw.io companions of architecture diagrams showed white icons on a white background, and zone titles ran over the first node. Icons now keep their colored tile and titles sit at the top.
+- Fixed: edge labels in draw.io companions are placed where the SVG has them, instead of at the middle of the line.
+- `compare` reports changed fields, attributes, methods and counts.
+
 ## 3.1.0
 
 - New `type: flowchart` and `type: state`, with a `shape` per node: process, decision, terminal, data and subprocess, or state, start, end and choice. Omitting `type` still draws an architecture diagram.

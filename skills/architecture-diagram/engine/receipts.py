@@ -42,6 +42,8 @@ def check_name(diagnostic: Diagnostic) -> str:
         return "profile"
     if code.startswith("flow/"):
         return "flow"
+    if code.startswith("relation/"):
+        return "relation"
     if code in (
         "layout/node-overlap",
         "layout/zone-overlap",

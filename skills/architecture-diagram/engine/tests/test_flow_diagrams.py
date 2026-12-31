@@ -12,12 +12,12 @@ import pytest
 
 from engine import commands
 from engine.compare import compare_specs
+from engine.connectors import ARROW_HEAD_LENGTH
 from engine.drawio import emit_drawio
 from engine.geometry_checks import count_crossings
 from engine.icons import IconRef
 from engine.layout import NODE_LABEL_FONT_SIZE, Box, text_width
 from engine.pipeline import RenderResult, render
-from engine.routing import ARROW_HEAD_LENGTH
 from engine.shapes import DATA_SLANT, MAX_TERMINAL_RADIUS
 from engine.spec import SpecError, load_spec
 

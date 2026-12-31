@@ -7,12 +7,15 @@ from typing import Any
 
 import yaml
 
+from .connectors import COUNT_GLYPHS
 from .diagnostics import Diagnostic, SEVERITY_ERROR
 from .model import (
     ARCHITECTURE,
     DIAGRAM_SHAPES,
     MARKER_SHAPES,
+    RELATION_LINES,
     Edge,
+    Field,
     Node,
     SourceReference,
     Spec,
@@ -62,8 +65,23 @@ class _SpecLoader(yaml.SafeLoader):
     """Read names and labels as written, so `label: yes` stays the text "yes"."""
 
     _TEXT_FIELDS = frozenset(
-        ("id", "label", "sublabel", "title", "from", "to", "zone", "parent")
+        (
+            "id",
+            "label",
+            "sublabel",
+            "title",
+            "from",
+            "to",
+            "zone",
+            "parent",
+            "name",
+            "type",
+            "references",
+            "from_count",
+            "to_count",
+        )
     )
+    _TEXT_LISTS = frozenset(("sources", "attributes", "methods"))
     _TYPED_TAGS = frozenset(
         f"tag:yaml.org,2002:{kind}" for kind in ("bool", "int", "float", "timestamp")
     )
@@ -77,11 +95,12 @@ class _SpecLoader(yaml.SafeLoader):
         return mapping
 
     def _as_text(self, key: yaml.Node, value: yaml.Node) -> yaml.Node:
-        if key.value == "sources" and isinstance(value, yaml.SequenceNode):
+        if not isinstance(key, yaml.ScalarNode):
+            return value
+        if key.value in self._TEXT_LISTS and isinstance(value, yaml.SequenceNode):
             items = [self._scalar_text(item) for item in value.value]
             return yaml.SequenceNode(value.tag, items, value.start_mark, value.end_mark)
-        is_text = isinstance(key, yaml.ScalarNode) and key.value in self._TEXT_FIELDS
-        return self._scalar_text(value) if is_text else value
+        return self._scalar_text(value) if key.value in self._TEXT_FIELDS else value
 
     def _scalar_text(self, value: yaml.Node) -> yaml.Node:
         # A new node, because an alias can share this one with a typed field.
@@ -295,6 +314,10 @@ def _parse_shape(raw: dict[str, object], diagram_type: str) -> str:
         undrawn = ("service",)
     if shape in MARKER_SHAPES:
         undrawn += ("label", "sublabel", "sources")
+    if diagram_type != "erd":
+        undrawn += ("fields",)
+    if diagram_type != "class":
+        undrawn += ("attributes", "methods")
     for field_name in undrawn:
         if raw.get(field_name):
             raise _spec_error(
@@ -306,9 +329,153 @@ def _parse_shape(raw: dict[str, object], diagram_type: str) -> str:
                 supported_fixes=(
                     f"drop `{field_name}`",
                     "put the text on a connection or a neighbouring node",
+                    "set the top-level `type` to the diagram this field belongs to",
                 ),
             )
     return str(shape)
+
+
+_KEYS = ("pk", "fk", "uk")
+_FIELD_PROPERTIES = ("name", "type", "key", "references")
+_CLASS_COUNT = re.compile(r"\*|\d+(\.\.(\d+|\*))?")
+
+
+def _member_error(
+    node_id: str, field_name: str, member: object, *fixes: str
+) -> SpecError:
+    return _spec_error(
+        "spec/invalid-member",
+        f"node {node_id!r} has an entry in `{field_name}` that cannot be read: "
+        f"{member!r}",
+        subject={"node": node_id, "field": field_name},
+        evidence={"entry": member},
+        supported_fixes=fixes,
+    )
+
+
+def _member_list(raw: dict[str, Any], field_name: str) -> list[object]:
+    members = raw.get(field_name) or []
+    if not isinstance(members, list):
+        raise _member_error(
+            raw["id"], field_name, members, f"write `{field_name}` as a YAML list"
+        )
+    return members
+
+
+def _parse_fields(raw: dict[str, Any]) -> tuple[Field, ...]:
+    fields: list[Field] = []
+    for member in _member_list(raw, "fields"):
+        example = "write it as `{name: customer_id, type: uuid, key: fk}`"
+        if not isinstance(member, dict) or not member.get("name"):
+            raise _member_error(raw["id"], "fields", member, example)
+        unknown = sorted(str(key) for key in member if key not in _FIELD_PROPERTIES)
+        if unknown:
+            raise _member_error(
+                raw["id"],
+                "fields",
+                member,
+                f"drop {', '.join(unknown)}; a field has {', '.join(_FIELD_PROPERTIES)}",
+            )
+        keys = member.get("key") or []
+        keys = [keys] if isinstance(keys, str) else keys
+        if not isinstance(keys, list) or any(key not in _KEYS for key in keys):
+            raise _member_error(
+                raw["id"],
+                "fields",
+                member,
+                "set `key` to pk, fk, uk, or a list of them",
+            )
+        references = None
+        if member.get("references"):
+            entity, dot, column = str(member["references"]).rpartition(".")
+            if not (entity and dot and column):
+                raise _member_error(
+                    raw["id"],
+                    "fields",
+                    member,
+                    "write `references` as `entity_id.field_name`",
+                )
+            references = (entity, column)
+        if any(field.name == member["name"] for field in fields):
+            raise _member_error(
+                raw["id"],
+                "fields",
+                member,
+                "give every field of an entity its own name",
+            )
+        fields.append(
+            Field(
+                name=str(member["name"]),
+                type=_text_or(member, "type", ""),
+                keys=tuple(keys),
+                references=references,
+            )
+        )
+    return tuple(fields)
+
+
+def _parse_members(raw: dict[str, Any], field_name: str) -> tuple[str, ...]:
+    members = _member_list(raw, field_name)
+    for member in members:
+        if not isinstance(member, str) or not member.strip():
+            raise _member_error(
+                raw["id"],
+                field_name,
+                member,
+                'quote it, as in `"+id: UUID"`: YAML reads an unquoted `:` as a mapping',
+            )
+    return tuple(str(member) for member in members)
+
+
+def _parse_line_type(raw: dict[str, Any], diagram_type: str) -> str:
+    if diagram_type not in RELATION_LINES:
+        return _text_or(raw, "type", "default")
+    allowed = RELATION_LINES[diagram_type]
+    line_type = _text_or(raw, "type", allowed[0])
+    if line_type not in allowed:
+        raise _spec_error(
+            "spec/invalid-edge-type",
+            f"edge {raw['from']!r}->{raw['to']!r} has type {line_type!r}, "
+            f"which type {diagram_type!r} does not draw",
+            subject={"from": raw["from"], "to": raw["to"]},
+            evidence={"type": line_type, "allowed_types": list(allowed)},
+            supported_fixes=(f"set the edge's `type` to one of: {', '.join(allowed)}",),
+        )
+    return line_type
+
+
+def _parse_count(raw: dict[str, Any], field_name: str, diagram_type: str) -> str:
+    """Return how many objects one end of a line stands for."""
+    count = _text_or(raw, field_name, "").replace(" ", "")
+    if not count:
+        return ""
+    subject = {"from": raw["from"], "to": raw["to"], "field": field_name}
+    if diagram_type not in RELATION_LINES:
+        raise _spec_error(
+            "spec/undrawn-field",
+            f"edge {raw['from']!r}->{raw['to']!r} sets {field_name!r}, "
+            f"which type {diagram_type!r} does not draw",
+            subject=subject,
+            evidence={"field": field_name, "value": count},
+            supported_fixes=(
+                f"drop `{field_name}`",
+                "set the top-level `type` to `erd` or `class`",
+            ),
+        )
+    if diagram_type == "erd":
+        valid, expected = count in COUNT_GLYPHS, ", ".join(COUNT_GLYPHS)
+    else:
+        valid = _CLASS_COUNT.fullmatch(count) is not None
+        expected = "a number, a range such as 0..1 or 2..5, or 0..*"
+    if not valid:
+        raise _spec_error(
+            "spec/invalid-count",
+            f"edge {raw['from']!r}->{raw['to']!r} has {field_name} {count!r}",
+            subject=subject,
+            evidence={"value": count},
+            supported_fixes=(f"set `{field_name}` to {expected}",),
+        )
+    return count
 
 
 def load_spec(text: str) -> Spec:
@@ -406,6 +573,9 @@ def load_spec(text: str) -> Spec:
                 if shape in MARKER_SHAPES
                 else _text_or(raw, "label", raw["id"]),
                 shape=shape,
+                fields=_parse_fields(raw),
+                attributes=_parse_members(raw, "attributes"),
+                methods=_parse_members(raw, "methods"),
                 service=raw.get("service"),
                 sublabel=_text_or(raw, "sublabel", ""),
                 zone=raw.get("zone"),
@@ -508,7 +678,9 @@ def load_spec(text: str) -> Spec:
                 dst=raw["to"],
                 id=raw.get("id"),
                 label=_text_or(raw, "label", ""),
-                type=raw.get("type", "default"),
+                type=_parse_line_type(raw, diagram_type),
+                src_count=_parse_count(raw, "from_count", diagram_type),
+                dst_count=_parse_count(raw, "to_count", diagram_type),
                 sources=_parse_source_attachments(
                     raw,
                     {"edge": raw.get("id", {"from": raw["from"], "to": raw["to"]})},
@@ -521,7 +693,7 @@ def load_spec(text: str) -> Spec:
         title=_text_or(data, "title", ""),
         type=diagram_type,
         direction=data.get(
-            "direction", "TB" if diagram_type == "flowchart" else "LR"
+            "direction", "TB" if diagram_type in ("flowchart", "class") else "LR"
         ).upper(),
         provider=provider,
         nodes=nodes,

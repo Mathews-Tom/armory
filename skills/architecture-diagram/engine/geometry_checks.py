@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from itertools import combinations, pairwise
 
 from .diagnostics import Diagnostic, SEVERITY_ERROR, SEVERITY_WARNING
@@ -17,7 +18,8 @@ from .routing import (
     LABEL_ROUTE_CLEARANCE,
     MIN_INTERIOR_ROUTE_SEGMENT,
     RoutedEdge,
-    edge_text_box,
+    edge_texts,
+    ending_boxes,
     segment_box,
     zone_border_boxes,
 )
@@ -317,8 +319,11 @@ def check_ambiguous_corridors(routed_edges: list[RoutedEdge]) -> list[Diagnostic
     return findings
 
 
-def _edge_text_name(edge: Edge) -> str:
-    return f"label {edge.label!r}" if edge.label else "source badge"
+def _drawn_texts(routed_edges: list[RoutedEdge]) -> Iterator[tuple[Edge, str, Box]]:
+    """List every label and count with the edge it belongs to."""
+    for routed in routed_edges:
+        for name, box in edge_texts(routed):
+            yield routed.edge, name, box
 
 
 def check_label_node_overlap(
@@ -326,11 +331,7 @@ def check_label_node_overlap(
 ) -> list[Diagnostic]:
     """Detect an edge label painted under a node, where it cannot be read."""
     findings: list[Diagnostic] = []
-    for routed in routed_edges:
-        edge = routed.edge
-        label_box = edge_text_box(routed)
-        if label_box is None:
-            continue
+    for edge, text_name, label_box in _drawn_texts(routed_edges):
         for node in spec.nodes:
             covering = [
                 box
@@ -344,7 +345,7 @@ def check_label_node_overlap(
                     code="layout/label-node-overlap",
                     severity=SEVERITY_ERROR,
                     message=(
-                        f"{_edge_text_name(edge)} on edge {edge.src!r}->{edge.dst!r} "
+                        f"{text_name} on edge {edge.src!r}->{edge.dst!r} "
                         f"is covered by node {node.id!r}"
                     ),
                     subject={"from": edge.src, "to": edge.dst, "node": node.id},
@@ -370,12 +371,13 @@ def check_label_collisions(
         zone_box = zone_boxes[zone.id]
         for box in (*zone_border_boxes(zone_box), zone_title_box(zone, zone_box)):
             obstacles.append(({"zone": zone.id}, f"zone {zone.id!r}", box))
-    findings: list[Diagnostic] = []
     for routed in routed_edges:
-        edge = routed.edge
-        label_box = edge_text_box(routed)
-        if label_box is None:
-            continue
+        ends = {"from": routed.edge.src, "to": routed.edge.dst}
+        name = f"the line ending of {ends['from']!r}->{ends['to']!r}"
+        for box in ending_boxes(routed):
+            obstacles.append(({"ending_edge": ends}, name, box))
+    findings: list[Diagnostic] = []
+    for edge, text_name, label_box in _drawn_texts(routed_edges):
         label_edge = {"from": edge.src, "to": edge.dst}
         reported: list[dict[str, object]] = []
         for subject, description, box in obstacles:
@@ -387,7 +389,7 @@ def check_label_collisions(
                     code="composition/label-collision",
                     severity=SEVERITY_WARNING,
                     message=(
-                        f"{_edge_text_name(edge)} on edge {edge.src!r}->{edge.dst!r} "
+                        f"{text_name} on edge {edge.src!r}->{edge.dst!r} "
                         f"is drawn over {description}"
                     ),
                     subject={"label_edge": label_edge, **subject},
@@ -401,19 +403,14 @@ def check_label_collisions(
                     ),
                 )
             )
-        obstacles.append(
-            ({"other_label_edge": label_edge}, _edge_text_name(edge), label_box)
-        )
+        obstacles.append(({"other_label_edge": label_edge}, text_name, label_box))
     return findings
 
 
 def check_label_route_clearance(routed_edges: list[RoutedEdge]) -> list[Diagnostic]:
     """Detect a label mask that a route, including its own, runs through."""
     findings: list[Diagnostic] = []
-    for labeled in routed_edges:
-        label_box = edge_text_box(labeled)
-        if label_box is None:
-            continue
+    for label_edge, _, label_box in _drawn_texts(routed_edges):
         for routed in routed_edges:
             for segment_index, (start, end) in enumerate(
                 zip(routed.points, routed.points[1:])
@@ -426,14 +423,14 @@ def check_label_route_clearance(routed_edges: list[RoutedEdge]) -> list[Diagnost
                         code="composition/label-route-clearance",
                         severity=SEVERITY_WARNING,
                         message=(
-                            f"label on edge {labeled.edge.src!r}->{labeled.edge.dst!r} "
+                            f"label on edge {label_edge.src!r}->{label_edge.dst!r} "
                             f"is {clearance:g}px from route "
                             f"{routed.edge.src!r}->{routed.edge.dst!r}"
                         ),
                         subject={
                             "label_edge": {
-                                "from": labeled.edge.src,
-                                "to": labeled.edge.dst,
+                                "from": label_edge.src,
+                                "to": label_edge.dst,
                             },
                             "route_edge": {
                                 "from": routed.edge.src,

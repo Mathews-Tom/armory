@@ -27,6 +27,7 @@ from .icons import IconCacheError, IconLookup, IconRef
 from .layout import Box
 from .model import Spec
 from .profile import check_deployment_profile
+from .relation_checks import check_relations
 from .routing import RoutedEdge
 from .svg import check_editability, emit_svg
 
@@ -69,6 +70,7 @@ def render(
     diagnostics: list[Diagnostic] = []
     diagnostics += check_deployment_profile(spec)
     diagnostics += check_flow(spec)
+    diagnostics += check_relations(spec)
     layout = compute_layout(spec)
     node_boxes, zone_boxes = layout.node_boxes, layout.zone_boxes
     routed_edges = layout.routed_edges

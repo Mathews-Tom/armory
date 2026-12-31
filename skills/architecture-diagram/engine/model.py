@@ -12,7 +12,26 @@ DIAGRAM_SHAPES = {
     ARCHITECTURE: (ICON_SHAPE,),
     "flowchart": ("process", "decision", "terminal", "data", "subprocess"),
     "state": ("state", "start", "end", "choice"),
+    "erd": ("entity",),
+    "class": ("class", "interface", "abstract", "enum"),
 }
+FLOW_TYPES = ("flowchart", "state")
+RELATION_TYPES = ("erd", "class")
+
+# The line types a relation diagram accepts; the first is its default.
+RELATION_LINES = {
+    "erd": ("relationship",),
+    "class": (
+        "association",
+        "inheritance",
+        "realization",
+        "aggregation",
+        "composition",
+        "dependency",
+    ),
+}
+# Lines that point from a child to its parent, which is placed first.
+PARENT_LINES = ("inheritance", "realization")
 # Fixed symbols that have no room for text.
 MARKER_SHAPES = ("start", "end", "choice")
 
@@ -25,6 +44,16 @@ class SourceReference:
     revision: str
     path: str
     lines: tuple[int, int]
+
+
+@dataclass(frozen=True)
+class Field:
+    """One column of an entity."""
+
+    name: str
+    type: str = ""
+    keys: tuple[str, ...] = ()
+    references: tuple[str, str] | None = None
 
 
 @dataclass
@@ -41,6 +70,9 @@ class Node:
     storage: bool = False
     sources: tuple[str, ...] = ()
     shape: str = ICON_SHAPE
+    fields: tuple[Field, ...] = ()
+    attributes: tuple[str, ...] = ()
+    methods: tuple[str, ...] = ()
 
 
 @dataclass
@@ -59,6 +91,8 @@ class Edge:
     type: str = "default"
     id: str | None = None
     sources: tuple[str, ...] = ()
+    src_count: str = ""
+    dst_count: str = ""
 
 
 @dataclass

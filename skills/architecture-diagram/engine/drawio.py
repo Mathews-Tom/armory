@@ -4,21 +4,50 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from html import escape
+from itertools import pairwise
+from math import dist, inf
 from urllib.parse import quote
 import xml.etree.ElementTree as ElementTree
 
-from .layout import NODE_SUBLABEL_FONT_SIZE, Box, ICON, icon_box, zone_ancestors
-from .model import ICON_SHAPE, MARKER_SHAPES, Node, Spec, Zone
+from .connectors import DASHED_LINES, GLYPHS, drawn_counts, edge_glyphs, end_lengths
+from .layout import (
+    EDGE_LABEL_FONT_SIZE,
+    ICON,
+    ICON_INSET,
+    ICON_RADIUS,
+    NODE_SUBLABEL_FONT_SIZE,
+    SOURCE_BADGE_FONT_SIZE,
+    SOURCE_BADGE_LINE_H,
+    ZONE_LABEL_H,
+    Box,
+    icon_box,
+    source_badge_text,
+    text_width,
+    zone_ancestors,
+)
+from .model import ICON_SHAPE, MARKER_SHAPES, Edge, Node, Spec, Zone
 from .pipeline import RenderResult
-from .routing import ARROW_HEAD_LENGTH, Point, RoutedEdge
+from .routing import (
+    Point,
+    RoutedEdge,
+    count_boxes,
+    edge_label_box,
+    edge_text_box,
+)
 from .shapes import (
     DATA_SLANT,
     STATE_RADIUS,
     SUBPROCESS_BAR,
+    TABLE_PADDING,
+    TABLE_ROW_FONT_SIZE,
+    TABLE_ROW_H,
+    TABLE_RULE_H,
+    TABLE_SHAPES,
     shape_text,
+    table_layout,
     terminal_radius,
 )
-from .svg import EDGE_COLORS
+from .svg import EDGE_COLORS, TABLE_HEADER_COLOR
 
 _MXFILE_ID = "architecture-diagram"
 _ROOT_ID = "0"
@@ -88,11 +117,14 @@ def _relative_box(box: Box, parent: Box | None) -> Box:
     return Box(box.x - parent.x, box.y - parent.y, box.w, box.h)
 
 
-def _inline_icon_uri(view_box: str, body: str) -> str:
-    """Embed a resolved vector icon without a remote image or stencil dependency."""
+def _inline_icon_uri(color: str, view_box: str, body: str) -> str:
+    """Embed a resolved icon on its colored tile, without any remote reference."""
+    inner = ICON - 2 * ICON_INSET
     svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" '
-        f'viewBox="{view_box}" color="#FFFFFF">{body}</svg>'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {ICON} {ICON}">'
+        f'<rect width="{ICON}" height="{ICON}" rx="{ICON_RADIUS}" fill="{color}"/>'
+        f'<svg x="{ICON_INSET}" y="{ICON_INSET}" width="{inner}" height="{inner}" '
+        f'viewBox="{view_box}" color="#FFFFFF">{body}</svg></svg>'
     )
     return f"data:image/svg+xml,{quote(svg, safe='')}"
 
@@ -105,18 +137,19 @@ def _zone_style(zone: Zone) -> str:
     }
     fill, stroke = colors[zone.kind]
     return (
-        "swimlane;horizontal=0;startSize=28;rounded=1;arcSize=8;html=1;"
+        f"swimlane;startSize={ZONE_LABEL_H};align=left;spacingLeft=8;collapsible=0;"
+        "rounded=1;absoluteArcSize=1;arcSize=16;html=1;"
         f"fillColor={fill};strokeColor={stroke};fontColor={stroke};"
     )
 
 
-def _node_style(node: Node) -> str:
-    return f"rounded=1;arcSize=8;html=1;fillColor=#FFFFFF;strokeColor={node.color};"
-
-
 def _icon_style(node: Node, icon_uri: str | None) -> str:
     if icon_uri is None:
-        return f"shape=ellipse;html=1;fillColor={node.color};strokeColor={node.color};"
+        return (
+            f"rounded=1;absoluteArcSize=1;arcSize={2 * ICON_RADIUS};html=1;"
+            f"fillColor={node.color};strokeColor=none;"
+            "fontColor=#FFFFFF;fontSize=22;fontStyle=1;"
+        )
     return f"shape=image;imageAspect=0;html=1;image={icon_uri};"
 
 
@@ -164,6 +197,78 @@ def _shape_value(node: Node, *, source_badges: bool) -> str:
     return "<br>".join(lines)
 
 
+def _append_table(
+    root: ElementTree.Element,
+    node: Node,
+    box: Box,
+    parent_id: str,
+    parent: Box | None,
+    badge: bool,
+) -> None:
+    """Add an entity or class as draw.io's own list container with a cell per row."""
+    table = table_layout(node)
+    node_id = _cell_id("node", node.id)
+    name = f"<b>{_html_text(node.label)}</b>"
+    lines = [f"<i>{name}</i>" if node.shape == "abstract" else name]
+    if table.stereotype:
+        lines.insert(0, table.stereotype)
+    if node.sublabel:
+        lines.append(_html_text(node.sublabel))
+    if badge and node.sources:
+        lines.append(f"VERIFIED SRC {len(node.sources)}")
+    container = _cell(
+        node_id,
+        "<br>".join(lines),
+        "swimlane;html=1;fontStyle=0;childLayout=stackLayout;horizontal=1;"
+        "horizontalStack=0;resizeParent=1;resizeParentMax=0;collapsible=0;"
+        f"marginBottom=0;startSize={table.header_height};fillColor={TABLE_HEADER_COLOR};"
+        f"swimlaneFillColor=#FFFFFF;strokeColor={node.color};fontColor=#1F2937;",
+        parent_id,
+        vertex=True,
+    )
+    _geometry(container, _relative_box(box, parent))
+    root.append(container)
+
+    y, row_index = float(table.header_height), 0
+    for group_index, group in enumerate(table.groups):
+        if group_index:
+            rule = _cell(
+                f"{_cell_id('rule', node.id)}-{group_index}",
+                "",
+                f"line;strokeWidth=1;fillColor=none;html=1;strokeColor={node.color};",
+                node_id,
+                vertex=True,
+            )
+            _geometry(rule, Box(0, y, box.w, TABLE_RULE_H))
+            root.append(rule)
+            y += TABLE_RULE_H
+        for row in group:
+            row_cell = _cell(
+                f"{_cell_id('row', node.id)}-{row_index}",
+                _row_value(node, row),
+                f"text;html=1;align=left;verticalAlign=middle;spacingLeft={TABLE_PADDING - 2};"
+                f"fontSize={TABLE_ROW_FONT_SIZE:g};fontColor=#1F2937;strokeColor=none;"
+                "fillColor=none;",
+                node_id,
+                vertex=True,
+            )
+            _geometry(row_cell, Box(0, y, box.w, TABLE_ROW_H))
+            root.append(row_cell)
+            y += TABLE_ROW_H
+            row_index += 1
+
+
+def _row_value(node: Node, row: tuple[str, ...]) -> str:
+    if node.shape != "entity":
+        return _html_text(row[0])
+    keys, name, column_type = (_html_text(cell) for cell in row)
+    parts = [f"<b>{keys}</b>"] if keys else []
+    parts.append(name)
+    if column_type:
+        parts.append(f'<font color="#6B7280">{column_type}</font>')
+    return "&nbsp;&nbsp;".join(parts)
+
+
 def _append_node(
     root: ElementTree.Element,
     node: Node,
@@ -176,12 +281,17 @@ def _append_node(
     parent_id = (
         _cell_id("zone", node.zone) if node.zone is not None else _DEFAULT_PARENT_ID
     )
+    if node.shape in TABLE_SHAPES:
+        _append_table(root, node, node_box, parent_id, parent_box, source_badges)
+        return
     node_id = _cell_id("node", node.id)
     drawn_as_shape = node.shape != ICON_SHAPE
     node_cell = _cell(
         node_id,
         _shape_value(node, source_badges=source_badges) if drawn_as_shape else "",
-        _shape_style(node, node_box) if drawn_as_shape else _node_style(node),
+        _shape_style(node, node_box)
+        if drawn_as_shape
+        else "html=1;fillColor=none;strokeColor=none;",
         parent_id,
         vertex=True,
     )
@@ -192,10 +302,12 @@ def _append_node(
 
     visible_icon = icon_box(node_box)
     icon = result.icons[node.id]
-    icon_uri = None if icon is None else _inline_icon_uri(icon.view_box, icon.body)
+    icon_uri = (
+        None if icon is None else _inline_icon_uri(node.color, icon.view_box, icon.body)
+    )
     icon_cell = _cell(
         _cell_id("icon", node.id),
-        "",
+        "" if icon_uri else _html_text(node.label[:1].upper() or "?"),
         _icon_style(node, icon_uri),
         node_id,
         vertex=True,
@@ -244,20 +356,46 @@ def _append_node(
         root.append(badge_cell)
 
 
-def _arrow_tip(points: Sequence[Point]) -> Point:
-    """Extend a route by its arrowhead, which draw.io draws up to the last point."""
+def _extended(points: Sequence[Point], length: float) -> Point:
+    """Move a route's last point on by the ending draw.io draws up to that point."""
     (from_x, from_y), (x, y) = points[-2:]
-    length = abs(x - from_x) + abs(y - from_y)
-    reach = ARROW_HEAD_LENGTH / length if length else 0
+    segment = abs(x - from_x) + abs(y - from_y)
+    reach = length / segment if segment else 0
     return x + (x - from_x) * reach, y + (y - from_y) * reach
+
+
+def _line_ends(routed: RoutedEdge) -> tuple[Point, Point]:
+    source_length, target_length = end_lengths(routed.edge)
+    return (
+        _extended(routed.points[::-1], source_length),
+        _extended(routed.points, target_length),
+    )
+
+
+def _ending_style(edge: Edge) -> str:
+    glyphs = edge_glyphs(edge)
+    if glyphs is None:
+        return "endArrow=block;endFill=1;"
+    style = ""
+    for place, name in zip(("start", "end"), glyphs, strict=True):
+        if name is None:
+            style += f"{place}Arrow=none;"
+            continue
+        glyph = GLYPHS[name]
+        style += (
+            f"{place}Arrow={glyph.drawio};{place}Fill={int(glyph.drawio_filled)};"
+            f"{place}Size={glyph.drawio_size};"
+        )
+    return style
 
 
 def _attachment_style(result: RenderResult, routed: RoutedEdge) -> str:
     """Pin both line ends to the computed points instead of the cell centers."""
     parts = []
+    start, end = _line_ends(routed)
     for prefix, node_id, (x, y) in (
-        ("exit", routed.edge.src, routed.points[0]),
-        ("entry", routed.edge.dst, _arrow_tip(routed.points)),
+        ("exit", routed.edge.src, start),
+        ("entry", routed.edge.dst, end),
     ):
         box = result.node_boxes[node_id]
         relative_x = min(max((x - box.x) / box.w, 0), 1)
@@ -266,6 +404,61 @@ def _attachment_style(result: RenderResult, routed: RoutedEdge) -> str:
             f"{prefix}X={relative_x:.4g};{prefix}Y={relative_y:.4g};{prefix}Perimeter=0;"
         )
     return "".join(parts)
+
+
+def _closest_point(path: Sequence[Point], target: Point) -> tuple[float, Point]:
+    """Find the point of a path nearest to `target` and its share of the length."""
+    total = sum(dist(start, end) for start, end in pairwise(path))
+    travelled = 0.0
+    best = (inf, 0.0, path[0])
+    for (x0, y0), (x1, y1) in pairwise(path):
+        point = (
+            min(max(target[0], min(x0, x1)), max(x0, x1)),
+            min(max(target[1], min(y0, y1)), max(y0, y1)),
+        )
+        along = travelled + dist((x0, y0), point)
+        best = min(best, (dist(point, target), along, point))
+        travelled += dist((x0, y0), (x1, y1))
+    _, along, point = best
+    return along / total if total else 0.0, point
+
+
+def _append_edge_text(
+    root: ElementTree.Element,
+    cell_id: str,
+    value: str,
+    edge_id: str,
+    path: Sequence[Point],
+    box: Box,
+    style: str,
+) -> None:
+    """Pin text to the nearest point of its line, exactly where the SVG has it."""
+    center_x, center_y = box.x + box.w / 2, box.y + box.h / 2
+    share, anchor = _closest_point(path, (center_x, center_y))
+    cell = _cell(
+        cell_id,
+        value,
+        "edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;"
+        f"labelBackgroundColor=none;{style}",
+        edge_id,
+        vertex=True,
+    )
+    # draw.io measures along a line from -1 at its start to 1 at its end.
+    geometry = ElementTree.SubElement(
+        cell,
+        "mxGeometry",
+        {"x": _number(2 * share - 1), "relative": "1", "as": "geometry"},
+    )
+    ElementTree.SubElement(
+        geometry,
+        "mxPoint",
+        {
+            "x": _number(center_x - anchor[0]),
+            "y": _number(center_y - anchor[1]),
+            "as": "offset",
+        },
+    )
+    root.append(cell)
 
 
 def _append_edge(
@@ -280,11 +473,11 @@ def _append_edge(
     semantic_id = edge.id or f"{edge.src}-to-{edge.dst}"
     edge_id = f"{_cell_id('edge', semantic_id)}-{edge_index}"
     color = EDGE_COLORS.get(edge.type, EDGE_COLORS["default"])
-    dash = "dashed=1;" if edge.type == "batch" else ""
+    dash = "dashed=1;" if edge.type in DASHED_LINES else ""
     edge_cell = _cell(
         edge_id,
         "",
-        f"edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor={color};{dash}{_attachment_style(result, routed)}",
+        f"edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;{_ending_style(edge)}strokeColor={color};{dash}{_attachment_style(result, routed)}",
         _DEFAULT_PARENT_ID,
         edge=True,
         source=_cell_id("node", edge.src),
@@ -302,27 +495,46 @@ def _append_edge(
             )
     root.append(edge_cell)
 
+    start, end = _line_ends(routed)
+    path = [start, *intermediate, end]
+    text_style = f"fontSize={EDGE_LABEL_FONT_SIZE:g};fontColor={color};"
     if edge.label:
-        label_cell = _cell(
+        _append_edge_text(
+            root,
             f"{_cell_id('edge-label', semantic_id)}-{edge_index}",
             _html_text(edge.label),
-            _text_style(color),
             edge_id,
-            vertex=True,
+            path,
+            edge_label_box(routed),
+            text_style,
         )
-        _geometry(label_cell, Box(0, -16, 90, 18), relative=True)
-        root.append(label_cell)
-
+    counts = zip(("from", "to"), drawn_counts(edge), strict=True)
+    places = [place for place, count in counts if count]
+    for place, (count, box) in zip(places, count_boxes(routed), strict=True):
+        _append_edge_text(
+            root,
+            f"{_cell_id(f'{place}-count', semantic_id)}-{edge_index}",
+            _html_text(count),
+            edge_id,
+            path,
+            box,
+            text_style,
+        )
     if source_badges and edge.sources:
-        badge_cell = _cell(
+        text = edge_text_box(routed)
+        assert text is not None
+        badge = source_badge_text(edge.sources)
+        top = text.y + (SOURCE_BADGE_LINE_H if edge.label else 0)
+        badge_w = text_width(badge, SOURCE_BADGE_FONT_SIZE)
+        _append_edge_text(
+            root,
             f"{_cell_id('source-badge-edge', semantic_id)}-{edge_index}",
-            f"VERIFIED SRC {len(edge.sources)}",
-            _text_style("#047857", bold=True),
+            badge,
             edge_id,
-            vertex=True,
+            path,
+            Box(text.x, top, badge_w, SOURCE_BADGE_FONT_SIZE),
+            f"fontSize={SOURCE_BADGE_FONT_SIZE:g};fontColor=#047857;fontStyle=1;",
         )
-        _geometry(badge_cell, Box(0, 4, 100, 14), relative=True)
-        root.append(badge_cell)
 
 
 def emit_drawio(
