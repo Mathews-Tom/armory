@@ -113,12 +113,41 @@ def _spacing(spec: Spec) -> _Spacing:
     return _Spacing(ceil(line_ends), ceil(approach))
 
 
-def _end_node(edge: Edge, leaving: bool) -> str:
-    """Return the node at one end of the laid-out line.
+def _leads_to(reachable_from: dict[str, set[str]], start: str, goal: str) -> bool:
+    seen: set[str] = set()
+    pending = [start]
+    while pending:
+        current = pending.pop()
+        if current == goal:
+            return True
+        if current not in seen:
+            seen.add(current)
+            pending += reachable_from.get(current, ())
+    return False
 
-    A line to a parent is laid out from the parent, which puts it first.
+
+def _nodes_at_ends(spec: Spec) -> dict[LineEnd, str]:
+    """Name the node at each end of every line, in the order it is laid out.
+
+    In a class diagram parents come first: a line to a parent runs backwards,
+    and so does any other line that would otherwise pull a child ahead of it.
     """
-    return edge.src if leaving != (edge.type in PARENT_LINES) else edge.dst
+    nodes_at = {
+        (index, leaving): edge.src if leaving else edge.dst
+        for index, edge in enumerate(spec.edges)
+        for leaving in (True, False)
+    }
+    if spec.type != "class":
+        return nodes_at
+    following: dict[str, set[str]] = {}
+    to_parent = [edge.type in PARENT_LINES for edge in spec.edges]
+    for index in sorted(range(len(spec.edges)), key=lambda i: not to_parent[i]):
+        first, last = nodes_at[index, True], nodes_at[index, False]
+        if to_parent[index] or _leads_to(following, last, first):
+            first, last = last, first
+            nodes_at[index, True], nodes_at[index, False] = first, last
+        following.setdefault(first, set()).add(last)
+    return nodes_at
 
 
 def _port_gap(spec: Spec, zone_id: str | None) -> float:
@@ -218,10 +247,12 @@ def _sides_from_corners(
     return sides
 
 
-def _node_sizes(spec: Spec, sides: dict[LineEnd, str]) -> dict[str, tuple[int, int]]:
+def _node_sizes(
+    spec: Spec, sides: dict[LineEnd, str], nodes_at: dict[LineEnd, str]
+) -> dict[str, tuple[int, int]]:
     line_ends: dict[str, Counter[str]] = {node.id: Counter() for node in spec.nodes}
-    for (index, leaving), side in sides.items():
-        line_ends[_end_node(spec.edges[index], leaving)][side] += 1
+    for line_end, side in sides.items():
+        line_ends[nodes_at[line_end]][side] += 1
     spacing = _spacing(spec).line_ends
     return {
         node.id: node_size(node, line_ends[node.id], spacing) for node in spec.nodes
@@ -229,7 +260,11 @@ def _node_sizes(spec: Spec, sides: dict[LineEnd, str]) -> dict[str, tuple[int, i
 
 
 def _node_graph(
-    spec: Spec, node: Node, size: tuple[int, int], sides: dict[LineEnd, str]
+    spec: Spec,
+    node: Node,
+    size: tuple[int, int],
+    sides: dict[LineEnd, str],
+    nodes_at: dict[LineEnd, str],
 ) -> ElkGraph:
     """Describe a node so that lines attach to its outline, never to its text.
 
@@ -250,8 +285,8 @@ def _node_graph(
                 "layoutOptions": {"elk.port.side": sides[index, leaving]},
             }
             for leaving in (True, False)
-            for index, edge in enumerate(spec.edges)
-            if _end_node(edge, leaving) == node.id
+            for index in range(len(spec.edges))
+            if nodes_at[index, leaving] == node.id
         ],
         "layoutOptions": {
             "elk.portConstraints": "FIXED_SIDE",
@@ -285,7 +320,10 @@ def _edge_graph(index: int, edge: Edge) -> ElkGraph:
 
 
 def build_graph(
-    spec: Spec, sizes: dict[str, tuple[int, int]], sides: dict[LineEnd, str]
+    spec: Spec,
+    sizes: dict[str, tuple[int, int]],
+    sides: dict[LineEnd, str],
+    nodes_at: dict[LineEnd, str],
 ) -> ElkGraph:
     """Translate an authored spec into one nested ELK graph."""
     padding = max(ZONE_PAD, _spacing(spec).approach)
@@ -310,11 +348,16 @@ def build_graph(
     # ELK breaks loops by the order of children, so list each container's
     # children by where a flow starts first, then by authored order.
     has_incoming = {
-        _end_node(edge, False) for edge in spec.edges if edge.src != edge.dst
+        nodes_at[index, False]
+        for index, edge in enumerate(spec.edges)
+        if edge.src != edge.dst
     }
     placed: set[str] = set()
     for node in sorted(spec.nodes, key=lambda node: node.id in has_incoming):
-        child, zone_id = _node_graph(spec, node, sizes[node.id], sides), node.zone
+        child, zone_id = (
+            _node_graph(spec, node, sizes[node.id], sides, nodes_at),
+            node.zone,
+        )
         while zone_id is not None:
             zones[zone_id]["children"].append(child)
             if zone_id in placed:
@@ -416,8 +459,9 @@ def _route_flaws(layout: Layout) -> tuple[int, int]:
 
 def _place(spec: Spec, sides: dict[LineEnd, str]) -> Layout:
     """Run the layout engine once and turn its answer into final geometry."""
-    sizes = _node_sizes(spec, sides)
-    graph = _run_elk(build_graph(spec, sizes, sides))
+    nodes_at = _nodes_at_ends(spec)
+    sizes = _node_sizes(spec, sides, nodes_at)
+    graph = _run_elk(build_graph(spec, sizes, sides, nodes_at))
 
     nodes = {node.id: node for node in spec.nodes}
     node_boxes: dict[str, Box] = {}
@@ -437,9 +481,11 @@ def _place(spec: Spec, sides: dict[LineEnd, str]) -> Layout:
             zone_boxes[authored_id] = Box(x, y, width, height)
 
     ends_at: dict[tuple[str, str], list[LineEnd]] = {}
-    for (index, leaving), side in sides.items():
-        node_id = _end_node(spec.edges[index], leaving)
-        ends_at.setdefault((node_id, side), []).append((index, leaving))
+    for line_end, side in sides.items():
+        ends_at.setdefault((nodes_at[line_end], side), []).append(line_end)
+    backwards = [
+        nodes_at[index, True] != edge.src for index, edge in enumerate(spec.edges)
+    ]
 
     axes: dict[LineEnd, float] = {}
     endings_apart = 2 * ENDING_HALF_WIDTH + 2
@@ -452,16 +498,16 @@ def _place(spec: Spec, sides: dict[LineEnd, str]) -> Layout:
             side = sides[index, leaving]
             axis = point[0] if side in ("NORTH", "SOUTH") else point[1]
             axes[index, leaving] = axis
-            edge = spec.edges[index]
-            node_id = _end_node(edge, leaving)
-            gap = end_lengths(edge)[leaving == (edge.type in PARENT_LINES)]
+            node_id = nodes_at[index, leaving]
+            at_target = leaving == backwards[index]
+            gap = end_lengths(spec.edges[index])[at_target]
             ends.append(
                 _outline_point(nodes[node_id], node_boxes[node_id], side, axis, gap)
             )
         return [ends[0], *points[1:-1], ends[1]]
 
     def port_side(index: int, leaving: bool) -> PortSide:
-        node_id, side = _end_node(spec.edges[index], leaving), sides[index, leaving]
+        node_id, side = nodes_at[index, leaving], sides[index, leaving]
         low, high = side_range(nodes[node_id], node_boxes[node_id], side)
         taken = tuple(
             axes[end] for end in ends_at[node_id, side] if end != (index, leaving)
@@ -493,7 +539,7 @@ def _place(spec: Spec, sides: dict[LineEnd, str]) -> Layout:
     routed_edges = []
     for index, edge in enumerate(spec.edges):
         route = tuple(routes[index])
-        if edge.type in PARENT_LINES:
+        if backwards[index]:
             route = route[::-1]
         label_pos = route[0]
         if edge_text_size(edge) is not None:

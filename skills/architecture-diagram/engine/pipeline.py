@@ -50,7 +50,7 @@ class RenderResult:
         return not self.errors
 
 
-def _without_sources(spec: Spec) -> Spec:
+def without_sources(spec: Spec) -> Spec:
     """Drop source references, so badges that are not drawn take no space."""
     return replace(
         spec,
@@ -66,7 +66,7 @@ def render(
     source_badges: bool = False,
 ) -> RenderResult:
     if not source_badges:
-        spec = _without_sources(spec)
+        spec = without_sources(spec)
     diagnostics: list[Diagnostic] = []
     diagnostics += check_deployment_profile(spec)
     diagnostics += check_flow(spec)

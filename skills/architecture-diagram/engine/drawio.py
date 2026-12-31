@@ -26,7 +26,7 @@ from .layout import (
     zone_ancestors,
 )
 from .model import ICON_SHAPE, MARKER_SHAPES, Edge, Node, Spec, Zone
-from .pipeline import RenderResult
+from .pipeline import RenderResult, without_sources
 from .routing import (
     Point,
     RoutedEdge,
@@ -550,6 +550,8 @@ def emit_drawio(
     spec: Spec, result: RenderResult, *, source_badges: bool = False
 ) -> str:
     """Project authored and computed IR into stable, self-contained mxGraph XML."""
+    if not source_badges:
+        spec = without_sources(spec)
     mxfile = ElementTree.Element(
         "mxfile", {"host": "app.diagrams.net", "type": "device"}
     )

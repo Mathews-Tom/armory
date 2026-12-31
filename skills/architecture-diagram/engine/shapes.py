@@ -47,6 +47,8 @@ _PADDING_Y = 12
 _MIN_WIDTH = 96
 _MIN_HEIGHT = 40
 _MIN_TABLE_WIDTH = 120
+# Lets lines on a small table move to straighten short steps.
+_TABLE_SHIFT_ROOM = 24
 _TABLE_HEADER_PADDING = 6
 _TABLE_COLUMN_GAP = 12
 _STEREOTYPES = {"interface": "«interface»", "enum": "«enumeration»"}
@@ -193,7 +195,8 @@ def node_size(
 
     def room(*sides: str) -> float:
         busiest = max(line_ends.get(side, 0) for side in sides)
-        return 2 * PORT_GUTTER + max(busiest - 1, 0) * line_spacing
+        slack = _TABLE_SHIFT_ROOM if node.shape in TABLE_SHAPES and busiest > 1 else 0
+        return 2 * PORT_GUTTER + max(busiest - 1, 0) * line_spacing + slack
 
     across, down = room("NORTH", "SOUTH"), room("EAST", "WEST")
     if node.shape in MARKER_SHAPES:

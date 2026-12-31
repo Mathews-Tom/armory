@@ -343,7 +343,7 @@ def _parse_shape(raw: dict[str, object], diagram_type: str) -> str:
 
 _KEYS = ("pk", "fk", "uk")
 _FIELD_PROPERTIES = ("name", "type", "key", "references")
-_CLASS_COUNT = re.compile(r"\*|\d+(\.\.(\d+|\*))?")
+_CLASS_COUNT = re.compile(r"\*|\d{1,9}(\.\.(\d{1,9}|\*))?")
 
 
 def _member_error(
@@ -374,7 +374,14 @@ def _parse_fields(raw: dict[str, Any]) -> tuple[Field, ...]:
     fields: list[Field] = []
     for member in _member_list(raw, "fields"):
         example = "write it as `{name: customer_id, type: uuid, key: fk}`"
-        if not isinstance(member, dict) or not _text_or(member, "name", "").strip():
+        if (
+            not isinstance(member, dict)
+            or not _text_or(member, "name", "").strip()
+            or any(
+                not isinstance(member.get(name) or "", str)
+                for name in ("name", "type", "references")
+            )
+        ):
             raise _member_error(raw["id"], "fields", member, example)
         unknown = sorted(str(key) for key in member if key not in _FIELD_PROPERTIES)
         if unknown:

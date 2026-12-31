@@ -106,7 +106,7 @@ The edge `type` sets the line and its ending:
 | `aggregation` | Whole | Part that can exist alone | Hollow diamond at the whole |
 | `composition` | Whole | Part that cannot | Filled diamond at the whole |
 
-A parent is placed before its children, so it is on top in a `TB` diagram. `from_count` and `to_count` are optional and written next to each end: a number, a range such as `2..5`, or `0..*`. Quote a lone `"*"`.
+A parent is placed before its children, so it is on top in a `TB` diagram, whatever other lines connect them. Only zones that depend on each other in both directions can prevent this. `from_count` and `to_count` are optional and written next to each end: a number, a range such as `2..5`, or `0..*`. Quote a lone `"*"`.
 
 Blocking checks: a class implements an interface through `realization` and any other parent through `inheritance`, neither has counts, and no class inherits from itself.
 

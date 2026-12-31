@@ -206,6 +206,34 @@ class TestLineEndings:
         assert getattr(boxes["base"], axis) < getattr(boxes["card"], axis)
         assert _touches(triangle, boxes["base"])
 
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    @pytest.mark.parametrize(
+        "other",
+        [
+            "{from: child, to: parent, type: aggregation, to_count: 0..*}",
+            "{from: child, to: helper}\n  - {from: helper, to: parent}",
+        ],
+    )
+    def test_parent_stays_first_whatever_else_the_child_uses(
+        self, other: str, direction: str
+    ) -> None:
+        result = _render(
+            f"type: class\ndirection: {direction}\n"
+            "nodes: [{id: client}, {id: child}, {id: helper}, "
+            "{id: parent, shape: interface}]\n"
+            "edges:\n  - {from: client, to: child}\n"
+            f"  - {{from: child, to: parent, type: realization}}\n  - {other}\n"
+        )
+        boxes, axis = result.node_boxes, "x" if direction == "LR" else "y"
+
+        assert getattr(boxes["parent"], axis) < getattr(boxes["child"], axis)
+        for routed in result.routed_edges:
+            for ending in ending_boxes(routed):
+                at_whole = routed.edge.type == "aggregation"
+                node = routed.edge.src if at_whole else routed.edge.dst
+                assert _touches(ending, boxes[node])
+        assert result.diagnostics == []
+
     def test_the_diamond_is_at_the_whole(self) -> None:
         result = _render(PAYMENTS)
         (diamond,) = ending_boxes(result.routed_edges[0])
@@ -440,6 +468,14 @@ class TestRelationLogic:
             "spec/invalid-count",
         ),
         ("type: erd\nnodes: [{id: a, fields: 0}]\n", "spec/invalid-member"),
+        (
+            "type: erd\nnodes: [{id: a, fields: [{name: [id]}]}]\n",
+            "spec/invalid-member",
+        ),
+        (
+            f"type: class\nnodes: [{{id: a}}]\nedges: [{{from: a, to: a, to_count: '1..{'9' * 5000}'}}]\n",
+            "spec/invalid-count",
+        ),
         ("type: erd\nnodes: [{id: a, fields: [{name: ' '}]}]\n", "spec/invalid-member"),
         (
             "nodes: [{id: a}]\nedges: [{from: a, to: a, type: inheritance}]\n",
@@ -512,6 +548,17 @@ class TestDrawio:
             '<b>PK, FK</b>&nbsp;&nbsp;order_id&nbsp;&nbsp;<font color="#6B7280">uuid</font>'
         )
         assert geometry.get("y") == _style(entity)["startSize"]
+
+    def test_rows_stay_inside_when_source_badges_are_off(self) -> None:
+        cells = _cells(
+            f"type: erd\nsources: [{{id: s, revision: {'a' * 40}, path: x, lines: [1, 1]}}]\n"
+            "nodes: [{id: a, sources: [s], fields: [{name: id}]}]\n"
+        )
+        table, row = (cells[name].find("mxGeometry") for name in ("node-a", "row-a-0"))
+        assert table is not None and row is not None
+
+        bottom = float(row.attrib["y"]) + float(row.attrib["height"])
+        assert bottom == float(table.attrib["height"])
 
     def test_counts_become_crows_feet_at_the_same_ends(self) -> None:
         style = _style(_cells(SHOP)["edge-places-0"])
