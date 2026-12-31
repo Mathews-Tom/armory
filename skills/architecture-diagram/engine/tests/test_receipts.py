@@ -31,7 +31,7 @@ def test_receipt_binds_artifact_digest_and_delivery_stage() -> None:
     assert payload["delivery_stage"] == "check"
     validation = payload["validation"]
     assert isinstance(validation, dict)
-    assert validation["checks_passed"] == 9
+    assert validation["checks_passed"] == 10
 
 
 def test_comparison_receipt_keeps_authored_only_limitation() -> None:

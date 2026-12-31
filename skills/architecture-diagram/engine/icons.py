@@ -151,7 +151,10 @@ class BundledGenericIconLookup:
         entry = data.get(service_slug)
         if entry is None:
             return None
-        return IconRef(view_box=entry["viewBox"], body=entry["body"])
+        # The catalog's shapes are drawn for an outer fill="none"; without it,
+        # stroked paths inherit SVG's default black fill once inlined.
+        body = f'<g fill="none">{entry["body"]}</g>'
+        return IconRef(view_box=entry["viewBox"], body=body)
 
 
 @dataclass

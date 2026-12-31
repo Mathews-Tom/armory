@@ -22,11 +22,12 @@ from engine.diagnostics import (
 from engine.geometry_checks import (
     check_ambiguous_corridors,
     check_edge_through_node,
+    check_label_collisions,
+    check_label_node_overlap,
     check_label_route_clearance,
     check_layout,
     check_proper_crossings,
     check_route_rhythm,
-    edge_label_box,
 )
 from engine.layout import (
     COL_GAP,
@@ -39,6 +40,7 @@ from engine.layout import (
     compute_positions,
     compute_zone_boxes,
     icon_box,
+    node_ink_boxes,
     order_within_ranks,
     text_width,
 )
@@ -50,7 +52,7 @@ from engine.icons import (
 )
 from engine.model import Edge, Node, Spec
 from engine.receipts import RECEIPT_SCHEMA_VERSION, sha256
-from engine.routing import RoutedEdge, route_edges
+from engine.routing import RoutedEdge, edge_label_box, edge_text_box, route_edges
 from engine.spec import SpecError, load_spec
 from engine.svg import check_editability
 from engine.pipeline import render as do_render
@@ -61,8 +63,8 @@ def test_legacy_render_module_is_not_importable() -> None:
     assert importlib.util.find_spec("engine.render") is None
 
 
-def _icon_lookup(provider: str, service: str) -> IconRef | None:
-    if service == "missing":
+def _icon_lookup(provider: str, service_slug: str) -> IconRef | None:
+    if service_slug == "missing":
         return None
     return IconRef(
         view_box="0 0 100 100", body='<path d="M0,0 L100,100" fill="currentColor"/>'
@@ -88,6 +90,34 @@ edges:
   - from: b
     to: c
 """
+
+LOOP_CLOSING_EDGE = "  - {from: reject, to: start}\n"
+LOOP_SPEC = (
+    """
+direction: TB
+nodes:
+  - {id: start}
+  - {id: check}
+  - {id: review}
+  - {id: approve}
+  - {id: reject}
+  - {id: refund}
+edges:
+  - {from: start, to: check}
+  - {from: check, to: review}
+  - {from: check, to: approve}
+  - {from: review, to: reject}
+  - {from: review, to: refund}
+  - {from: approve, to: refund}
+"""
+    + LOOP_CLOSING_EDGE
+)
+
+
+def _svg_size(svg: str) -> tuple[str | None, str | None]:
+    root = ElementTree.fromstring(svg)
+    return root.get("width"), root.get("height")
+
 
 ZONED_SPEC = """
 title: Zoned
@@ -200,6 +230,26 @@ class TestRanking:
         spec = load_spec(spec_text)
         rank = assign_ranks(spec)  # must return, not loop forever
         assert set(rank) == {"a", "b"}
+
+    def test_loop_starts_at_its_first_authored_step(self) -> None:
+        spec = load_spec(LOOP_SPEC)
+
+        assert assign_ranks(spec) == {
+            "start": 0,
+            "check": 1,
+            "review": 2,
+            "approve": 2,
+            "reject": 3,
+            "refund": 3,
+        }
+
+    def test_loop_does_not_inflate_the_canvas(self) -> None:
+        looped = do_render(load_spec(LOOP_SPEC), _icon_lookup)
+        without_loop = do_render(
+            load_spec(LOOP_SPEC.replace(LOOP_CLOSING_EDGE, "")), _icon_lookup
+        )
+
+        assert _svg_size(looped.svg) == _svg_size(without_loop.svg)
 
     def test_longest_path_wins_over_shorter_path(self) -> None:
         # a->c direct (rank 1) and a->b->c (rank 2) — c must take the longer path's rank
@@ -314,7 +364,7 @@ class TestRouting:
             zones=[],
             edges=[Edge("a", "b")],
         )
-        routed = route_edges(spec2, boxes)
+        routed = route_edges(spec2, boxes, {})
         assert routed[0].path_d.count("L") == 1  # one segment, no bend
 
     def test_different_rank_edge_has_one_bend(self) -> None:
@@ -327,7 +377,7 @@ class TestRouting:
             zones=[],
             edges=[Edge("a", "b")],
         )
-        routed = route_edges(spec2, boxes)
+        routed = route_edges(spec2, boxes, {})
         assert routed[0].path_d.count("L") == 3  # exactly one bend: 3 segments
 
     def test_parallel_edges_get_offset_lanes(self) -> None:
@@ -345,7 +395,7 @@ class TestRouting:
             zones=[],
             edges=[Edge("a", "b"), Edge("c", "d")],
         )
-        routed = route_edges(spec2, boxes)
+        routed = route_edges(spec2, boxes, {})
         assert routed[0].path_d != routed[1].path_d
 
     def test_dense_fan_out_corridor_stays_within_the_gap_tb(self) -> None:
@@ -372,7 +422,7 @@ class TestRouting:
             zones=[],
             edges=[Edge("a", k) for k in targets],
         )
-        routed = route_edges(spec2, boxes)
+        routed = route_edges(spec2, boxes, {})
         target_row_top = min(b.y for b in targets.values())
         for r in routed:
             points = [
@@ -404,7 +454,7 @@ class TestRouting:
             zones=[],
             edges=[Edge("a", k) for k in targets],
         )
-        routed = route_edges(spec2, boxes)
+        routed = route_edges(spec2, boxes, {})
         target_col_left = min(b.x for b in targets.values())
         for r in routed:
             points = [
@@ -438,7 +488,7 @@ class TestRouting:
             zones=[],
             edges=[Edge("a", "b")],
         )
-        routed = route_edges(spec2, boxes)
+        routed = route_edges(spec2, boxes, {})
         expected_y = icon_box(boxes["a"]).y + ICON / 2
         assert expected_y == icon_box(boxes["b"]).y + ICON / 2
         for tok in routed[0].path_d.replace("M", "L").split("L"):
@@ -468,7 +518,7 @@ class TestRouting:
             zones=[],
             edges=[Edge("a", "b")],
         )
-        routed = route_edges(spec2, boxes)
+        routed = route_edges(spec2, boxes, {})
         expected_x = icon_box(boxes["a"]).x + ICON / 2
         for tok in routed[0].path_d.replace("M", "L").split("L"):
             if not tok.strip():
@@ -496,7 +546,7 @@ class TestRouting:
             edges=[Edge("a", node_id) for node_id in "bcdef"],
         )
 
-        routed = route_edges(spec2, boxes)
+        routed = route_edges(spec2, boxes, {})
 
         starts = [route.points[0] for route in routed]
         assert len(set(starts)) == 5
@@ -513,7 +563,7 @@ class TestRouting:
             edges=[Edge("a", "b")],
         )
 
-        route = route_edges(spec2, boxes)[0]
+        route = route_edges(spec2, boxes, {})[0]
 
         assert route.points == ((92, 36), (222, 36))
 
@@ -532,7 +582,7 @@ class TestRouting:
             edges=[Edge("a", "b"), Edge("a", "c")],
         )
 
-        route = route_edges(spec2, boxes)[0]
+        route = route_edges(spec2, boxes, {})[0]
 
         assert len(route.points) == 6
         assert check_route_rhythm([route]) == []
@@ -676,7 +726,7 @@ class TestAmbiguousCorridor:
 class TestLabelRouteClearance:
     def _routes(self, route_y: float) -> list[RoutedEdge]:
         return [
-            RoutedEdge(Edge("a", "b", label="X"), ((0, 0), (20, 0)), (0, 10)),
+            RoutedEdge(Edge("a", "b", label="X"), ((0, -20), (20, -20)), (0, 10)),
             RoutedEdge(Edge("c", "d"), ((0, route_y), (20, route_y)), (0, 0)),
         ]
 
@@ -687,13 +737,16 @@ class TestLabelRouteClearance:
         assert findings[0].subject["label_edge"] == {"from": "a", "to": "b"}
         assert findings[0].subject["route_edge"] == {"from": "c", "to": "d"}
 
-    def test_clearance_boundary_and_own_route_are_exempt(self) -> None:
-        own_label_only = [
-            RoutedEdge(Edge("a", "b", label="X"), ((0, 0), (20, 0)), (0, 10))
-        ]
-
+    def test_clearance_boundary_is_exempt(self) -> None:
         assert check_label_route_clearance(self._routes(14)) == []
-        assert check_label_route_clearance(own_label_only) == []
+
+    def test_reports_label_struck_through_by_its_own_route(self) -> None:
+        findings = check_label_route_clearance(
+            [RoutedEdge(Edge("a", "b", label="X"), ((0, 0), (20, 0)), (4, 5))]
+        )
+
+        assert [d.code for d in findings] == ["composition/label-route-clearance"]
+        assert findings[0].subject["label_edge"] == findings[0].subject["route_edge"]
 
     def test_quality_profiles_change_label_clearance_severity(self) -> None:
         findings = check_label_route_clearance(self._routes(13.99))
@@ -703,6 +756,154 @@ class TestLabelRouteClearance:
 
         assert [d.severity for d in standard] == ["warning"]
         assert [d.severity for d in showcase] == ["error"]
+
+
+class TestEdgeLabelVisibility:
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    def test_labels_clear_nodes_and_every_route(self, direction: str) -> None:
+        spec = load_spec(
+            f"direction: {direction}\n"
+            "nodes:\n  - id: a\n  - id: b\n  - id: c\n  - id: d\n"
+            "edges:\n"
+            "  - {from: a, to: b, label: HTTPS}\n"
+            "  - {from: b, to: c, label: invoke}\n"
+            "  - {from: a, to: d, label: origin}\n"
+        )
+
+        result = do_render(spec, _icon_lookup, "showcase")
+
+        assert [d.code for d in result.diagnostics] == []
+
+    def test_label_stays_off_the_zone_border_it_crosses(self) -> None:
+        spec = load_spec(
+            "zones:\n  - id: vpc\n"
+            "nodes:\n  - id: cdn\n  - {id: api, zone: vpc}\n"
+            "edges:\n  - {from: cdn, to: api, label: HTTPS}\n"
+        )
+
+        result = do_render(spec, _icon_lookup)
+
+        label, zone = edge_label_box(result.routed_edges[0]), result.zone_boxes["vpc"]
+        assert label.x2 < zone.x or (zone.x < label.x and label.x2 < zone.x2)
+
+    def test_labels_without_room_are_reported_not_stacked_silently(self) -> None:
+        spec = load_spec(
+            "nodes:\n  - id: a\n  - id: b\n"
+            "edges:\n"
+            "  - {from: a, to: b, label: HTTPS}\n"
+            "  - {from: b, to: a, label: publish}\n"
+        )
+        routes = [
+            RoutedEdge(spec.edges[0], ((0, 0), (90, 0)), (10, 30)),
+            RoutedEdge(spec.edges[1], ((0, 60), (90, 60)), (10, 30)),
+        ]
+
+        findings = check_label_collisions(spec, {}, routes)
+
+        assert [d.code for d in findings] == ["composition/label-collision"]
+        assert findings[0].subject == {
+            "label_edge": {"from": "b", "to": "a"},
+            "other_label_edge": {"from": "a", "to": "b"},
+        }
+
+    def test_reports_label_cut_by_a_zone_border(self) -> None:
+        spec = load_spec(
+            "zones:\n  - id: vpc\n"
+            "nodes:\n  - id: a\n  - {id: b, zone: vpc}\n"
+            "edges:\n  - {from: a, to: b, label: publish order events}\n"
+        )
+        zone_boxes = {"vpc": Box(60, 0, 200, 200)}
+        routed = RoutedEdge(spec.edges[0], ((0, 100), (150, 100)), (20, 90))
+
+        findings = check_label_collisions(spec, zone_boxes, [routed])
+
+        assert [d.code for d in findings] == ["composition/label-collision"]
+        assert findings[0].subject["zone"] == "vpc"
+
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    def test_source_badge_on_an_unlabelled_edge_stays_clear_of_nodes(
+        self, direction: str
+    ) -> None:
+        spec = load_spec(
+            f"direction: {direction}\n"
+            "sources:\n"
+            f"  - {{id: s, revision: '{'a' * 40}', path: x.py, lines: [1, 2]}}\n"
+            "nodes:\n  - {id: a, label: Orders API}\n  - id: b\n  - id: c\n"
+            "edges:\n  - {from: a, to: b, sources: [s]}\n  - {from: a, to: c}\n"
+        )
+
+        result = do_render(spec, _icon_lookup, source_badges=True)
+
+        badge = edge_text_box(result.routed_edges[0])
+        assert badge is not None
+        for node in spec.nodes:
+            for ink in node_ink_boxes(node, result.node_boxes[node.id]):
+                assert not badge.overlaps(ink)
+
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    def test_sources_take_no_space_until_badges_are_drawn(self, direction: str) -> None:
+        spec_text = (
+            f"direction: {direction}\n"
+            "sources:\n"
+            f"  - {{id: s, revision: '{'a' * 40}', path: x.py, lines: [1, 2]}}\n"
+            "zones: [{id: z}]\n"
+            "nodes: [{id: a, sources: [s]}, {id: b, zone: z}]\n"
+            "edges: [{from: b, to: a, label: publish order events, sources: [s]}]\n"
+        )
+
+        sourced = do_render(load_spec(spec_text), _icon_lookup)
+        plain = do_render(
+            load_spec(spec_text.replace(", sources: [s]", "")), _icon_lookup
+        )
+
+        assert sourced.svg == plain.svg
+        assert sourced.diagnostics == plain.diagnostics
+
+    def test_label_stays_clear_of_a_node_source_badge(self) -> None:
+        spec = load_spec(
+            "direction: TB\n"
+            "sources:\n"
+            f"  - {{id: s, revision: '{'a' * 40}', path: x.py, lines: [1, 2]}}\n"
+            "nodes: [{id: a, sources: [s]}, {id: b}]\n"
+            "edges: [{from: a, to: b, label: HTTPS}]\n"
+        )
+
+        result = do_render(spec, _icon_lookup, source_badges=True)
+
+        label = edge_label_box(result.routed_edges[0])
+        ink = node_ink_boxes(spec.nodes[0], result.node_boxes["a"])
+        assert len(ink) == 3
+        assert not any(label.overlaps(box) for box in ink)
+
+    def test_reports_label_hidden_behind_its_target_icon(self) -> None:
+        spec = load_spec(
+            "nodes:\n  - id: a\n  - id: b\n"
+            "edges:\n  - {from: a, to: b, label: hidden}\n"
+        )
+        boxes = {"a": Box(0, 0, 120, 118), "b": Box(210, 0, 120, 118)}
+        icon = icon_box(boxes["b"])
+        routed = RoutedEdge(
+            spec.edges[0], ((92, 32), (icon.x, 32)), (icon.x + 4, icon.y + 20)
+        )
+
+        findings = check_label_node_overlap(spec, boxes, [routed])
+
+        assert [(d.code, d.severity) for d in findings] == [
+            ("layout/label-node-overlap", "error")
+        ]
+        assert findings[0].subject == {"from": "a", "to": "b", "node": "b"}
+
+    def test_canvas_contains_a_label_wider_than_the_nodes(self) -> None:
+        label = "a relationship label far wider than its two stacked nodes"
+        spec = load_spec(
+            "direction: TB\nnodes:\n  - id: a\n  - id: b\n"
+            f"edges:\n  - {{from: a, to: b, label: {label}}}\n"
+        )
+
+        result = do_render(spec, _icon_lookup)
+
+        width, _ = _svg_size(result.svg)
+        assert float(width or 0) >= edge_label_box(result.routed_edges[0]).x2
 
 
 class TestEditabilityCheck:
@@ -801,6 +1002,27 @@ edges:
         spec = load_spec(spec_text)
         result = do_render(spec, _icon_lookup)
         assert 'id="legend"' in result.svg
+
+    def test_legend_line_style_matches_the_edges(self) -> None:
+        spec = load_spec(
+            "nodes:\n  - id: a\n  - id: b\n  - id: c\n"
+            "edges:\n"
+            "  - {from: a, to: b, type: batch}\n"
+            "  - {from: b, to: c, type: event}\n"
+        )
+        root = ElementTree.fromstring(do_render(spec, _icon_lookup).svg)
+        groups = {
+            group.get("id"): group
+            for group in root.iter("{http://www.w3.org/2000/svg}g")
+        }
+
+        batch, event = groups["legend"].findall("{http://www.w3.org/2000/svg}line")
+        drawn = groups["edge-a-b"].find("{http://www.w3.org/2000/svg}path")
+
+        assert drawn is not None
+        assert drawn.get("stroke-dasharray") is not None
+        assert batch.get("stroke-dasharray") == drawn.get("stroke-dasharray")
+        assert event.get("stroke-dasharray") is None
 
     def test_no_legend_with_single_edge_type(self) -> None:
         spec = load_spec(LINEAR_SPEC)
@@ -913,6 +1135,55 @@ class TestZoneOverlapAssertion:
         assert found[0].severity == "error"
 
 
+class TestForeignNodeInZone:
+    @pytest.mark.parametrize("edges", ["edges: [{from: user, to: app}]", ""])
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    def test_outside_node_next_to_a_nested_zone_is_not_foreign(
+        self, direction: str, edges: str
+    ) -> None:
+        spec = load_spec(
+            f"direction: {direction}\n"
+            "zones:\n  - id: region\n  - {id: vnet, parent: region}\n"
+            "nodes:\n  - id: user\n  - {id: app, zone: vnet}\n" + edges
+        )
+
+        result = do_render(spec, _icon_lookup)
+
+        assert result.diagnostics == []
+
+    def test_external_node_drawn_inside_a_zone_blocks(self) -> None:
+        spec = load_spec(
+            "zones:\n  - id: core\n"
+            "nodes:\n"
+            "  - {id: api, zone: core}\n"
+            "  - {id: worker, zone: core}\n"
+            "  - {id: store, zone: core}\n"
+            "  - {id: carrier}\n"
+        )
+        boxes = {
+            "api": Box(100, 100, 120, 118),
+            "worker": Box(310, 100, 120, 118),
+            "store": Box(520, 262, 120, 118),
+            "carrier": Box(520, 100, 120, 118),
+        }
+
+        found = check_layout(spec, boxes, compute_zone_boxes(spec, boxes))
+
+        assert [(d.code, d.severity) for d in found] == [
+            ("layout/foreign-node-in-zone", "error")
+        ]
+        assert found[0].subject == {"node": "carrier", "zone": "core"}
+
+    def test_members_of_nested_zones_are_not_foreign_to_the_parent(self) -> None:
+        spec = load_spec(
+            "zones:\n  - id: outer\n  - {id: inner, parent: outer}\n"
+            "nodes:\n  - {id: a, zone: inner}\n"
+        )
+        boxes = {"a": Box(100, 100, 120, 118)}
+
+        assert check_layout(spec, boxes, compute_zone_boxes(spec, boxes)) == []
+
+
 class TestRealIconCacheIntegration:
     def test_cache_icon_lookup_reads_real_fixture_style_entry(
         self, tmp_path: object
@@ -945,6 +1216,12 @@ class TestBundledGenericIconLookup:
         assert icon is not None
         assert icon.view_box == "0 0 64 64"
         assert "<" in icon.body
+
+    def test_shapes_without_a_fill_do_not_inherit_black(self) -> None:
+        icon = BundledGenericIconLookup()("generic", "database")
+
+        assert icon is not None
+        assert ElementTree.fromstring(icon.body).get("fill") == "none"
 
     def test_ignores_non_generic_provider(self) -> None:
         lookup = BundledGenericIconLookup()
@@ -1205,8 +1482,8 @@ class TestCliContract:
         assert payload["artifact"]["bytes"] > 0
         assert payload["output"] == {"path": None, "written": False}
         assert payload["validation"] == {
-            "checks_passed": 10,
-            "checks_total": 10,
+            "checks_passed": 11,
+            "checks_total": 11,
             "quality": "standard",
             "composition_status": "passed",
             "errors": 0,

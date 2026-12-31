@@ -101,8 +101,8 @@ def test_profile_failure_has_a_distinct_receipt_check(
 
     assert code == commands.EXIT_FAILURE
     assert receipt["validation"] == {
-        "checks_passed": 10,
-        "checks_total": 11,
+        "checks_passed": 11,
+        "checks_total": 12,
         "quality": "standard",
         "composition_status": "passed",
         "errors": 1,

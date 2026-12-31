@@ -2,7 +2,7 @@
 name: architecture-diagram
 description: 'Generate architecture diagrams as fully editable SVG with native AWS, Azure, and GCP icons for cloud diagrams, or hand-drawn generic icons for everything else. Optionally deliver a self-contained editable draw.io mxGraph companion. Deterministic layout computes zone nesting and orthogonal routing instead of hand-placed coordinates. Triggers on: "architecture diagram", "infra diagram", "system diagram", "deployment diagram", "topology diagram", "draw architecture", "AWS diagram", "Azure diagram", "GCP diagram", "cloud infrastructure diagram", "VPC diagram", "draw my AWS setup". Use when a user wants a static architecture diagram they can still edit afterward in Figma, Illustrator, Inkscape, or draw.io. NOT for architecture reviews, use architecture-reviewer.'
 metadata:
-  version: 2.4.0
+  version: 2.5.0
   category: visualization
   tags: [architecture, diagram, svg, aws, azure, gcp, cloud, icons]
   difficulty: intermediate
@@ -248,6 +248,9 @@ Every finding is a coded diagnostic carrying `code`, `severity`, `message`, `sub
 | `icon/not-found` | The `service` slug is absent from that provider's cache, or the cache was never fetched | Use the exact slug from that provider's reference service map, or run `fetch_icons.py --provider <name>`; drop `service` to take the labeled placeholder deliberately |
 | `layout/node-overlap` | Two node boxes collide | Separate the nodes across ranks, or remove the duplicate |
 | `layout/zone-overlap` | Two unrelated zone boxes collide because their member nodes are interleaved | List each zone's members contiguously in `nodes`, or fix the `zone` assignments |
+| `layout/foreign-node-in-zone` | A node lands inside the box of a zone it does not belong to (blocking) | Set the node's `zone` if it belongs inside; otherwise connect it so it ranks before or after the zone's members |
+| `layout/label-node-overlap` | A node covers an edge label, so the label cannot be read (blocking) | Shorten the edge label, or split the relationship through an intermediate node |
+| `composition/label-collision` | An edge label has no clear position and is drawn over another label or a zone's border or title | Shorten the label, or merge parallel or opposite connections that say the same thing |
 | `layout/label-overflow` | A `label` or `sublabel` cannot fit in its node box at the hard 6px minimum (blocking) | Shorten it, or move detail into `sublabel` |
 | `editability/*` | The output contains raster, `<use>`, or an external reference | Renderer bug — a spec cannot cause this; report it |
 | `usage/spec-unreadable` | The spec path does not exist or cannot be read | Pass an existing, readable YAML path |

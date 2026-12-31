@@ -2,18 +2,28 @@
 
 from __future__ import annotations
 
-from math import hypot
-
 from .diagnostics import Diagnostic, SEVERITY_ERROR, SEVERITY_WARNING
-from .layout import Box, EDGE_LABEL_FONT_SIZE, box_evidence, text_width, zone_ancestors
+from .layout import (
+    Box,
+    box_evidence,
+    node_ink_boxes,
+    zone_ancestors,
+    zone_title_box,
+)
 from .model import Edge, Spec
-from .routing import MIN_INTERIOR_ROUTE_SEGMENT, RoutedEdge
+from .routing import (
+    LABEL_ROUTE_CLEARANCE,
+    MIN_INTERIOR_ROUTE_SEGMENT,
+    RoutedEdge,
+    edge_text_box,
+    segment_box,
+    zone_border_boxes,
+)
 
 MIN_ROUTE_SEGMENT = 8.0
 NODE_ROUTE_CLEARANCE = 2.0
 PROPER_CROSSING_EPSILON = 1e-4
 MIN_AMBIGUOUS_CORRIDOR = 8.0
-LABEL_ROUTE_CLEARANCE = 4.0
 
 
 def _segment_length(start: tuple[float, float], end: tuple[float, float]) -> float:
@@ -294,46 +304,108 @@ def check_ambiguous_corridors(routed_edges: list[RoutedEdge]) -> list[Diagnostic
     return findings
 
 
-def edge_label_box(routed: RoutedEdge) -> Box:
-    """Return the text mask occupied by an emitted edge label."""
-    x, baseline = routed.label_pos
-    return Box(
-        x,
-        baseline - EDGE_LABEL_FONT_SIZE,
-        text_width(routed.edge.label, EDGE_LABEL_FONT_SIZE),
-        EDGE_LABEL_FONT_SIZE,
-    )
+def _edge_text_name(edge: Edge) -> str:
+    return f"label {edge.label!r}" if edge.label else "source badge"
 
 
-def _segment_box(start: tuple[float, float], end: tuple[float, float]) -> Box:
-    return Box(
-        min(start[0], end[0]),
-        min(start[1], end[1]),
-        abs(end[0] - start[0]),
-        abs(end[1] - start[1]),
-    )
+def check_label_node_overlap(
+    spec: Spec, node_boxes: dict[str, Box], routed_edges: list[RoutedEdge]
+) -> list[Diagnostic]:
+    """Detect an edge label painted under a node, where it cannot be read."""
+    findings: list[Diagnostic] = []
+    for routed in routed_edges:
+        edge = routed.edge
+        label_box = edge_text_box(routed)
+        if label_box is None:
+            continue
+        for node in spec.nodes:
+            covering = [
+                box
+                for box in node_ink_boxes(node, node_boxes[node.id])
+                if label_box.overlaps(box)
+            ]
+            if not covering:
+                continue
+            findings.append(
+                Diagnostic(
+                    code="layout/label-node-overlap",
+                    severity=SEVERITY_ERROR,
+                    message=(
+                        f"{_edge_text_name(edge)} on edge {edge.src!r}->{edge.dst!r} "
+                        f"is covered by node {node.id!r}"
+                    ),
+                    subject={"from": edge.src, "to": edge.dst, "node": node.id},
+                    evidence={
+                        "label_box": box_evidence(label_box),
+                        "node_box": box_evidence(covering[0]),
+                    },
+                    supported_fixes=(
+                        "shorten the edge label",
+                        "split the relationship through an intermediate node",
+                    ),
+                )
+            )
+    return findings
 
 
-def _box_clearance(first: Box, second: Box) -> float:
-    horizontal = max(first.x - second.x2, second.x - first.x2, 0.0)
-    vertical = max(first.y - second.y2, second.y - first.y2, 0.0)
-    return hypot(horizontal, vertical)
+def check_label_collisions(
+    spec: Spec, zone_boxes: dict[str, Box], routed_edges: list[RoutedEdge]
+) -> list[Diagnostic]:
+    """Detect an edge label on top of another label or a zone's border or title."""
+    obstacles: list[tuple[dict[str, object], str, Box]] = []
+    for zone in spec.zones:
+        zone_box = zone_boxes[zone.id]
+        for box in (*zone_border_boxes(zone_box), zone_title_box(zone, zone_box)):
+            obstacles.append(({"zone": zone.id}, f"zone {zone.id!r}", box))
+    findings: list[Diagnostic] = []
+    for routed in routed_edges:
+        edge = routed.edge
+        label_box = edge_text_box(routed)
+        if label_box is None:
+            continue
+        label_edge = {"from": edge.src, "to": edge.dst}
+        reported: list[dict[str, object]] = []
+        for subject, description, box in obstacles:
+            if subject in reported or label_box.gap_to(box) > 0:
+                continue
+            reported.append(subject)
+            findings.append(
+                Diagnostic(
+                    code="composition/label-collision",
+                    severity=SEVERITY_WARNING,
+                    message=(
+                        f"{_edge_text_name(edge)} on edge {edge.src!r}->{edge.dst!r} "
+                        f"is drawn over {description}"
+                    ),
+                    subject={"label_edge": label_edge, **subject},
+                    evidence={
+                        "label_box": box_evidence(label_box),
+                        "obstacle_box": box_evidence(box),
+                    },
+                    supported_fixes=(
+                        "shorten the edge label",
+                        "merge parallel or opposite connections that say the same thing",
+                    ),
+                )
+            )
+        obstacles.append(
+            ({"other_label_edge": label_edge}, _edge_text_name(edge), label_box)
+        )
+    return findings
 
 
 def check_label_route_clearance(routed_edges: list[RoutedEdge]) -> list[Diagnostic]:
-    """Detect a label mask that sits too close to a different relationship."""
+    """Detect a label mask that a route, including its own, runs through."""
     findings: list[Diagnostic] = []
-    for label_index, labeled in enumerate(routed_edges):
-        if not labeled.edge.label:
+    for labeled in routed_edges:
+        label_box = edge_text_box(labeled)
+        if label_box is None:
             continue
-        label_box = edge_label_box(labeled)
-        for route_index, routed in enumerate(routed_edges):
-            if route_index == label_index:
-                continue
+        for routed in routed_edges:
             for segment_index, (start, end) in enumerate(
                 zip(routed.points, routed.points[1:])
             ):
-                clearance = _box_clearance(label_box, _segment_box(start, end))
+                clearance = label_box.gap_to(segment_box(start, end))
                 if clearance >= LABEL_ROUTE_CLEARANCE:
                     continue
                 findings.append(
@@ -395,6 +467,37 @@ def check_layout(
                         ),
                     )
                 )
+    for node in spec.nodes:
+        containing = (
+            {node.zone, *zone_ancestors(spec, node.zone)} if node.zone else set()
+        )
+        for zone_id, zone_box in zone_boxes.items():
+            if zone_id in containing or not zone_box.overlaps(node_boxes[node.id]):
+                continue
+            if any(
+                zone_boxes[own_id].overlaps(zone_box)
+                for own_id in containing - zone_ancestors(spec, zone_id)
+            ):
+                continue  # reported once as layout/zone-overlap
+            findings.append(
+                Diagnostic(
+                    code="layout/foreign-node-in-zone",
+                    severity=SEVERITY_ERROR,
+                    message=(
+                        f"node {node.id!r} is drawn inside zone {zone_id!r} "
+                        "but does not belong to it"
+                    ),
+                    subject={"node": node.id, "zone": zone_id},
+                    evidence={
+                        "node_box": box_evidence(node_boxes[node.id]),
+                        "zone_box": box_evidence(zone_box),
+                    },
+                    supported_fixes=(
+                        "set the node's `zone` if it does belong inside",
+                        "connect the node so it ranks before or after the zone's members",
+                    ),
+                )
+            )
     zone_ids = list(zone_boxes)
     for index, first_id in enumerate(zone_ids):
         for second_id in zone_ids[index + 1 :]:

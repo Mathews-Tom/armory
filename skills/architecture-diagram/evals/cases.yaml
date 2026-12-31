@@ -103,6 +103,25 @@ cases:
         target: "(VPC|zone-)"
         weight: 0.6
 
+  - id: external_party_outside_system_boundary
+    prompt: "Draw our order platform's architecture: a storefront calls the order API inside our core services boundary, the API writes to the order store and queues work for a fulfilment worker, and the worker calls an external carrier that is not part of our system"
+    fixtures: []
+    rubric:
+      - "The external carrier is drawn outside the core services zone"
+      - "Every connection label is readable: none is hidden behind an icon or struck through by a line"
+      - "A layout/foreign-node-in-zone or layout/label-node-overlap finding is fixed in the spec, never delivered around"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "<svg[^>]*xmlns=\"http://www\\.w3\\.org/2000/svg\""
+        weight: 1.0
+      - type: matches_regex
+        target: "(?i)carrier"
+        weight: 0.8
+      - type: matches_regex
+        target: "(?i)core services"
+        weight: 0.8
+
   - id: negative_architecture_review
     prompt: "Review the architecture of our system for flaws"
     fixtures: []

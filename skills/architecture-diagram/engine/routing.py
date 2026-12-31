@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 
-from .layout import Box, icon_box
+from .layout import (
+    EDGE_LABEL_FONT_SIZE,
+    SOURCE_BADGE_FONT_SIZE,
+    SOURCE_BADGE_LINE_H,
+    Box,
+    icon_box,
+    node_ink_boxes,
+    source_badge_text,
+    text_width,
+    zone_title_box,
+)
 from .model import Edge, Spec
 
 PORT_GUTTER = 16.0
@@ -14,6 +25,8 @@ ROUTE_ENDPOINT_STUB = 24.0
 ROUTE_CHANNEL_HALF_SPREAD = 16.0
 ARROW_HEAD_LENGTH = 6.0
 MIN_INTERIOR_ROUTE_SEGMENT = 16.0
+LABEL_ROUTE_CLEARANCE = 4.0
+LABEL_ROUTE_GAP = 6.0
 
 
 @dataclass
@@ -28,6 +41,126 @@ class RoutedEdge:
         return " ".join(
             [f"M{start[0]:g},{start[1]:g}"] + [f"L{x:g},{y:g}" for x, y in rest]
         )
+
+
+def edge_label_box(routed: RoutedEdge) -> Box:
+    """Return the text mask occupied by an emitted edge label."""
+    x, baseline = routed.label_pos
+    return Box(
+        x,
+        baseline - EDGE_LABEL_FONT_SIZE,
+        text_width(routed.edge.label, EDGE_LABEL_FONT_SIZE),
+        EDGE_LABEL_FONT_SIZE,
+    )
+
+
+def segment_box(start: tuple[float, float], end: tuple[float, float]) -> Box:
+    """Return the zero-thickness box covered by one orthogonal segment."""
+    return Box(
+        min(start[0], end[0]),
+        min(start[1], end[1]),
+        abs(end[0] - start[0]),
+        abs(end[1] - start[1]),
+    )
+
+
+def edge_text_box(routed: RoutedEdge) -> Box | None:
+    """Return the area of an edge's label and the source badge below it."""
+    edge = routed.edge
+    if not edge.label and not edge.sources:
+        return None
+    x, baseline = routed.label_pos
+    label_w = text_width(edge.label, EDGE_LABEL_FONT_SIZE)
+    if not edge.sources:
+        return Box(x, baseline - EDGE_LABEL_FONT_SIZE, label_w, EDGE_LABEL_FONT_SIZE)
+    badge_w = text_width(source_badge_text(edge.sources), SOURCE_BADGE_FONT_SIZE)
+    height = EDGE_LABEL_FONT_SIZE + (SOURCE_BADGE_LINE_H if edge.label else 0)
+    return Box(x, baseline - EDGE_LABEL_FONT_SIZE, max(label_w, badge_w), height)
+
+
+def _label_candidates(
+    points: tuple[tuple[float, float], ...], text: Box
+) -> list[tuple[float, float]]:
+    """List text origins beside the route, longest segment and midpoint first."""
+    segments = sorted(
+        pairwise(points),
+        key=lambda segment: (
+            -abs(segment[1][0] - segment[0][0]) - abs(segment[1][1] - segment[0][1])
+        ),
+    )
+    candidates = []
+    for (x0, y0), (x1, y1) in segments:
+        for fraction in (0.5, 0.25, 0.75):
+            x, y = x0 + (x1 - x0) * fraction, y0 + (y1 - y0) * fraction
+            if y0 == y1:
+                left = x - text.w / 2
+                corners = [
+                    (left, y - LABEL_ROUTE_GAP - text.h),
+                    (left, y + LABEL_ROUTE_GAP),
+                ]
+            else:
+                top = y - text.h / 2
+                corners = [
+                    (x + LABEL_ROUTE_GAP, top),
+                    (x - LABEL_ROUTE_GAP - text.w, top),
+                ]
+            candidates += [(left, top + EDGE_LABEL_FONT_SIZE) for left, top in corners]
+    return candidates
+
+
+def zone_border_boxes(box: Box) -> list[Box]:
+    """Return the four border lines of a zone."""
+    corners = [(box.x, box.y), (box.x2, box.y), (box.x2, box.y2), (box.x, box.y2)]
+    return [
+        segment_box(start, end)
+        for start, end in zip(corners, [*corners[1:], corners[0]], strict=True)
+    ]
+
+
+def _place_labels(
+    spec: Spec,
+    node_boxes: dict[str, Box],
+    zone_boxes: dict[str, Box],
+    routed_edges: list[RoutedEdge],
+) -> None:
+    """Move each label to the first position clear of everything already drawn.
+
+    A label with no clear position keeps the first one; the label checks in
+    `geometry_checks` then report what it collides with.
+    """
+    ink = [
+        box for node in spec.nodes for box in node_ink_boxes(node, node_boxes[node.id])
+    ]
+    lines = [
+        segment_box(start, end)
+        for routed in routed_edges
+        for start, end in pairwise(routed.points)
+    ]
+    for zone in spec.zones:
+        zone_box = zone_boxes[zone.id]
+        lines += zone_border_boxes(zone_box)
+        ink.append(zone_title_box(zone, zone_box))
+
+    for routed in routed_edges:
+        text = edge_text_box(routed)
+        if text is None:
+            continue
+        candidates = _label_candidates(routed.points, text)
+        for candidate in candidates:
+            routed.label_pos = candidate
+            text = edge_text_box(routed)
+            assert text is not None
+            if (
+                text.x >= 0
+                and not any(text.overlaps(box) for box in ink)
+                and all(text.gap_to(line) >= LABEL_ROUTE_CLEARANCE for line in lines)
+            ):
+                break
+        else:
+            routed.label_pos = candidates[0]
+            text = edge_text_box(routed)
+            assert text is not None
+        ink.append(text)
 
 
 def _centered_offsets(count: int, maximum: float) -> list[float]:
@@ -177,7 +310,9 @@ def _route_points(
     )
 
 
-def route_edges(spec: Spec, node_boxes: dict[str, Box]) -> list[RoutedEdge]:
+def route_edges(
+    spec: Spec, node_boxes: dict[str, Box], zone_boxes: dict[str, Box]
+) -> list[RoutedEdge]:
     """Spread shared ports and use bounded channels in the layout gaps."""
     axes, groups = _port_axes(spec, node_boxes)
     source_side, destination_side = (
@@ -233,15 +368,6 @@ def route_edges(spec: Spec, node_boxes: dict[str, Box]) -> list[RoutedEdge]:
         points = _route_points(
             start, end, spec.direction, channel_offsets.get(index, 0.0)
         )
-        if spec.direction == "TB":
-            mx, my = (
-                (points[0][0] + points[-1][0]) / 2,
-                points[min(1, len(points) - 1)][1] - 6,
-            )
-        else:
-            mx, my = (
-                points[min(1, len(points) - 1)][0] + 6,
-                (points[0][1] + points[-1][1]) / 2,
-            )
-        routed.append(RoutedEdge(edge=edge, points=points, label_pos=(mx, my)))
+        routed.append(RoutedEdge(edge=edge, points=points, label_pos=points[0]))
+    _place_labels(spec, node_boxes, zone_boxes, routed)
     return routed
