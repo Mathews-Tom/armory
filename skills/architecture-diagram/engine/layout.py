@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import hypot
 
-from .model import Node, Spec, Zone
+from .model import ICON_SHAPE, Node, Spec, Zone
 from .spec import _spec_error
 
 ICON = 64
@@ -97,7 +97,9 @@ def node_height(node: Node) -> int:
 
 
 def node_ink_boxes(node: Node, box: Box) -> list[Box]:
-    """Return the painted icon square and each block of text beneath it."""
+    """Return the areas a node paints: its shape, or its icon and text blocks."""
+    if node.shape != ICON_SHAPE:
+        return [box]
     text_w = min(
         box.w,
         max(

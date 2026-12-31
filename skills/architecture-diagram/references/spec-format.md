@@ -5,8 +5,9 @@ The input to `python3 -m engine` is a small YAML file. This is the complete sche
 ## Top level
 
 ```yaml
+type: architecture | flowchart | state   # optional, default architecture
 title: string              # optional; omit for no title bar
-direction: LR | TB         # optional, default LR
+direction: LR | TB         # optional, default LR (TB when type is flowchart)
 provider: aws | azure | gcp | generic   # optional, default generic — sets the default for nodes that omit their own provider
 profile: deployment-ownership            # optional; opt-in deployment validation
 sources: [...]              # optional authored source declarations
@@ -16,6 +17,31 @@ edges: [...]                 # optional
 ```
 
 `direction` controls the layout axis: `LR` ranks flow left-to-right (use for request/data-flow diagrams — most architecture diagrams), `TB` ranks flow top-to-bottom (use for hierarchical or layered diagrams — network topology, layered architectures).
+
+Text fields are read as written: `label: yes`, `label: 404` and `id: 1` stay text. Quote a label inside `{...}` when it contains `?`, `:`, `,`, `#` or brackets, as in `{id: paid, label: "Paid in full?"}`. Text that breaks the YAML is a `spec/invalid-yaml` error.
+
+### Diagram types
+
+`type` decides which `shape` values a node may use. The first one listed is the default.
+
+| `type` | `shape` | Drawn as | Use for |
+|---|---|---|---|
+| `architecture` | `icon` | Icon with text below | A component; never needs to be set |
+| `flowchart` | `process` | Rectangle | A step |
+| | `decision` | Diamond | A question; needs two or more ways out, each labelled |
+| | `terminal` | Pill | Where the flow begins or ends |
+| | `data` | Parallelogram | Input or output |
+| | `subprocess` | Rectangle with side bars | A step described elsewhere |
+| `state` | `state` | Rounded rectangle | A state |
+| | `start` | Filled dot | The initial state |
+| | `end` | Ringed dot | A final state |
+| | `choice` | Small diamond | A transition that depends on a condition; labelled like a decision |
+
+Flowchart and state nodes grow to fit their `label` and `sublabel`, which wrap between words. `color` sets the outline. They have no icon, so `service` is an error, as are `label`, `sublabel` and `sources` on `start`, `end` and `choice`. `profile` applies to architecture diagrams only.
+
+Zones group steps or states, for example by team or as a composite state. A connection always joins two nodes, never a zone.
+
+These types also get blocking `flow/*` checks: labelled and distinct branches, no connection into a `start` or out of an `end`, and every node reachable. Reachability starts from `start` nodes, or from `terminal` nodes nothing leads into. A diagram with neither is treated as an excerpt and not checked for it.
 
 ### Deployment ownership profile
 
@@ -46,7 +72,8 @@ nodes:
   - id: string          # required, unique across the whole spec
     label: string        # optional, defaults to id
     sublabel: string      # optional, second line under label (protocol, environment, etc.)
-    service: string        # optional, icon cache slug
+    shape: string          # optional, see Diagram types
+    service: string        # optional, architecture only, icon cache slug
     provider: string        # optional, overrides the top-level provider for this node
     zone: string             # optional, id of the zone this node belongs to
     color: "#RRGGBB"          # optional, defaults to "#3A3A3A", the icon square's fill

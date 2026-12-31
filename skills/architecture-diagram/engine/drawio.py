@@ -1,14 +1,16 @@
-"""Deterministic, self-contained mxGraph projection for architecture diagrams."""
+"""Deterministic, self-contained mxGraph projection of a rendered diagram."""
 
 from __future__ import annotations
 
+from html import escape
 from urllib.parse import quote
 import xml.etree.ElementTree as ElementTree
 
 from .layout import Box, ICON, icon_box, zone_ancestors
-from .model import Node, Spec, Zone
+from .model import ICON_SHAPE, MARKER_SHAPES, Node, Spec, Zone
 from .pipeline import RenderResult
 from .routing import RoutedEdge
+from .shapes import DATA_SLANT, SUBPROCESS_BAR
 from .svg import EDGE_COLORS
 
 _MXFILE_ID = "architecture-diagram"
@@ -111,6 +113,38 @@ def _text_style(color: str, *, bold: bool = False) -> str:
     return f"text;html=1;align=center;verticalAlign=middle;{weight}fontColor={color};"
 
 
+def _shape_style(node: Node) -> str:
+    """Return the native draw.io shape, so it stays editable as that shape."""
+    outline = {
+        "process": "rounded=0;",
+        "state": "rounded=1;arcSize=10;absoluteArcSize=1;",
+        "terminal": "rounded=1;arcSize=50;",
+        "decision": "rhombus;",
+        "choice": "rhombus;",
+        "data": f"shape=parallelogram;perimeter=parallelogramPerimeter;size={DATA_SLANT};fixedSize=1;",
+        "subprocess": f"shape=process;size={SUBPROCESS_BAR};fixedSize=1;backgroundOutline=1;",
+        "start": "ellipse;aspect=fixed;",
+        "end": "shape=endState;perimeter=ellipsePerimeter;aspect=fixed;",
+    }[node.shape]
+    fill = node.color if node.shape in ("start", "end") else "#FFFFFF"
+    return (
+        f"{outline}whiteSpace=wrap;html=1;fillColor={fill};"
+        f"strokeColor={node.color};fontColor=#1F2937;"
+    )
+
+
+def _shape_value(node: Node, *, source_badges: bool) -> str:
+    if node.shape in MARKER_SHAPES:
+        return ""
+    lines = [f"<b>{escape(node.label)}</b>"]
+    if node.sublabel:
+        lines.append(f'<font color="#6B7280">{escape(node.sublabel)}</font>')
+    if source_badges and node.sources:
+        badge = f"VERIFIED SRC {len(node.sources)}"
+        lines.append(f'<font color="#047857"><b>{badge}</b></font>')
+    return "<br>".join(lines)
+
+
 def _append_node(
     root: ElementTree.Element,
     node: Node,
@@ -124,9 +158,18 @@ def _append_node(
         _cell_id("zone", node.zone) if node.zone is not None else _DEFAULT_PARENT_ID
     )
     node_id = _cell_id("node", node.id)
-    node_cell = _cell(node_id, "", _node_style(node), parent_id, vertex=True)
+    drawn_as_shape = node.shape != ICON_SHAPE
+    node_cell = _cell(
+        node_id,
+        _shape_value(node, source_badges=source_badges) if drawn_as_shape else "",
+        _shape_style(node) if drawn_as_shape else _node_style(node),
+        parent_id,
+        vertex=True,
+    )
     _geometry(node_cell, _relative_box(node_box, parent_box))
     root.append(node_cell)
+    if drawn_as_shape:
+        return
 
     visible_icon = icon_box(node_box)
     icon = result.icons[node.id]

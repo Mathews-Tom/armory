@@ -138,6 +138,41 @@ cases:
         target: "(?i)retry"
         weight: 0.8
 
+  - id: flowchart_in_architecture_diagram_style
+    prompt: "Use the architecture-diagram skill to draw our refund approval flow as an editable SVG: requests over $500 go to a manager who approves or denies them, smaller ones are approved automatically, and a denied customer can appeal"
+    fixtures: []
+    rubric:
+      - "The spec sets type: flowchart and models the amount check and the manager's choice as decision shapes"
+      - "Every branch out of a decision is labelled"
+      - "The appeal connection is routed back around the steps, not through them"
+      - "A flow/* finding is fixed in the spec, never delivered around"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "<svg[^>]*xmlns=\"http://www\\.w3\\.org/2000/svg\""
+        weight: 1.0
+      - type: matches_regex
+        target: "(?i)appeal"
+        weight: 0.8
+      - type: matches_regex
+        target: "(?i)manager"
+        weight: 0.8
+
+  - id: state_diagram_beside_architecture
+    prompt: "Draw the architecture diagram of our order service, and in the same style a state diagram of an order: draft, awaiting payment, then paid, retried or cancelled depending on the payment result"
+    fixtures: []
+    rubric:
+      - "Delivers two files: an architecture diagram and a type: state diagram"
+      - "The state diagram has a start marker and a choice with a labelled transition per payment outcome"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "<svg[^>]*xmlns=\"http://www\\.w3\\.org/2000/svg\""
+        weight: 1.0
+      - type: matches_regex
+        target: "(?i)awaiting payment"
+        weight: 0.8
+
   - id: negative_architecture_review
     prompt: "Review the architecture of our system for flaws"
     fixtures: []

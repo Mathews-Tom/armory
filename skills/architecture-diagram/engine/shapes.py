@@ -1,0 +1,145 @@
+"""Node outlines: how large each shape is and where a line meets its edge."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from math import ceil, sqrt
+
+from .layout import (
+    ICON,
+    NODE_LABEL_FONT_SIZE,
+    NODE_SUBLABEL_FONT_SIZE,
+    NODE_W,
+    SOURCE_BADGE_FONT_SIZE,
+    SOURCE_BADGE_LINE_H,
+    Box,
+    node_height,
+    source_badge_text,
+    text_width,
+)
+from .model import ICON_SHAPE, MARKER_SHAPES, Node
+
+LABEL_LINE_H = 16
+SUBLABEL_LINE_H = 14
+DATA_SLANT = 16
+SUBPROCESS_BAR = 8
+MARKER_SIZE = 28
+PORT_GUTTER = 8.0
+PORT_MAX_SPACING = 14.0
+
+_TEXT_LIMIT = 180.0
+_DECISION_TEXT_LIMIT = 120.0
+_PADDING_X = 16
+_PADDING_Y = 12
+_MIN_WIDTH = 96
+_MIN_HEIGHT = 40
+_MIN_DECISION_HEIGHT = 64
+_DECISION_STRETCH = 2.4
+
+
+@dataclass(frozen=True)
+class ShapeText:
+    """The wrapped lines drawn inside one shape, and the room they need."""
+
+    label: list[str]
+    sublabel: list[str]
+    width: float
+    height: float
+
+
+def _wrap(text: str, font_size: float, limit: float) -> list[str]:
+    """Break text between words; a single word wider than the limit stays whole."""
+    lines: list[str] = []
+    for word in text.split():
+        joined = f"{lines[-1]} {word}" if lines else word
+        if lines and text_width(joined, font_size) <= limit:
+            lines[-1] = joined
+        else:
+            lines.append(word)
+    return lines
+
+
+def shape_text(node: Node) -> ShapeText:
+    """Wrap a node's text to the width its shape reads best at."""
+    limit = _DECISION_TEXT_LIMIT if node.shape == "decision" else _TEXT_LIMIT
+    label = _wrap(node.label, NODE_LABEL_FONT_SIZE, limit)
+    sublabel = _wrap(node.sublabel, NODE_SUBLABEL_FONT_SIZE, limit)
+    widths = [text_width(line, NODE_LABEL_FONT_SIZE) for line in label]
+    widths += [text_width(line, NODE_SUBLABEL_FONT_SIZE) for line in sublabel]
+    height = len(label) * LABEL_LINE_H + len(sublabel) * SUBLABEL_LINE_H
+    if node.sources:
+        badge = source_badge_text(node.sources)
+        widths.append(text_width(badge, SOURCE_BADGE_FONT_SIZE))
+        height += int(SOURCE_BADGE_LINE_H)
+    return ShapeText(label, sublabel, max(widths, default=0.0), height)
+
+
+def node_size(node: Node, line_ends: Mapping[str, int]) -> tuple[int, int]:
+    """Return a node's size from its text and the line ends on its busiest sides."""
+    if node.shape == ICON_SHAPE:
+        return NODE_W, node_height(node)
+
+    def room(*sides: str) -> float:
+        busiest = max(line_ends.get(side, 0) for side in sides)
+        return 2 * PORT_GUTTER + max(busiest - 1, 0) * PORT_MAX_SPACING
+
+    across, down = room("NORTH", "SOUTH"), room("EAST", "WEST")
+    if node.shape in MARKER_SHAPES:
+        size = _even(max(MARKER_SIZE, across, down))
+        return size, size
+
+    text = shape_text(node)
+    if node.shape == "decision":
+        # Text of w x h fits a diamond of W x H when w/W + h/H <= 1.
+        text_w, text_h = text.width + _PADDING_X, text.height + 8
+        height = max(_MIN_DECISION_HEIGHT, text_h * _DECISION_STRETCH, down)
+        width = max(text_w / (1 - text_h / height), across)
+        return _even(max(_MIN_WIDTH, width)), _even(height)
+
+    side = {"data": DATA_SLANT, "subprocess": SUBPROCESS_BAR}.get(node.shape, 0)
+    width = max(_MIN_WIDTH, text.width + 2 * _PADDING_X + 2 * side, across + 2 * side)
+    return _even(width), _even(max(_MIN_HEIGHT, text.height + 2 * _PADDING_Y, down))
+
+
+def _even(value: float) -> int:
+    """Round up to an even size, so a shape's centre is a whole pixel."""
+    return 2 * ceil(value / 2)
+
+
+def side_range(node: Node, box: Box, side: str) -> tuple[float, float]:
+    """Return the stretch of one side that lines may attach to."""
+    if side in ("NORTH", "SOUTH"):
+        low, high = box.x, box.x2
+        inset = {ICON_SHAPE: (NODE_W - ICON) / 2, "data": DATA_SLANT}.get(node.shape, 0)
+    else:
+        low, high, inset = box.y, box.y2, 0
+        if node.shape == ICON_SHAPE:
+            high = box.y + ICON
+    return low + inset + PORT_GUTTER, high - inset - PORT_GUTTER
+
+
+def side_inset(node: Node, box: Box, side: str, axis: float) -> float:
+    """Return how far inside its box a node's outline lies where a line meets it."""
+    vertical = side in ("NORTH", "SOUTH")
+    if node.shape == ICON_SHAPE:
+        return 0 if vertical else (NODE_W - ICON) / 2
+    half, depth = (box.w / 2, box.h / 2) if vertical else (box.h / 2, box.w / 2)
+    offset = axis - (box.x + box.w / 2 if vertical else box.y + box.h / 2)
+    if node.shape in ("decision", "choice"):
+        return depth * abs(offset) / half
+    if node.shape in ("start", "end"):
+        return _arc_inset(depth, abs(offset))
+    if node.shape == "terminal":
+        radius = box.h / 2
+        beyond_flat = abs(offset) - (half - radius if vertical else 0)
+        return _arc_inset(radius, max(beyond_flat, 0))
+    if node.shape == "data" and not vertical:
+        # The top leans right, so the left side recedes upwards.
+        lean = offset if side == "EAST" else -offset
+        return DATA_SLANT * (0.5 + lean / box.h)
+    return 0
+
+
+def _arc_inset(radius: float, offset: float) -> float:
+    return radius - sqrt(max(radius**2 - offset**2, 0))

@@ -43,11 +43,15 @@ def bundle_path() -> Path:
 
 
 def is_verified(path: Path) -> bool:
-    """Check that the cached engine is byte-for-byte the pinned release."""
-    return (
-        path.is_file()
-        and hashlib.sha256(path.read_bytes()).hexdigest() == ELKJS_BUNDLE_SHA256
-    )
+    """Check that the cached engine is byte-for-byte the pinned release.
+
+    A missing or unreadable file is not verified, so callers replace or report it.
+    """
+    try:
+        payload = path.read_bytes()
+    except OSError:
+        return False
+    return hashlib.sha256(payload).hexdigest() == ELKJS_BUNDLE_SHA256
 
 
 def _read_member(archive: tarfile.TarFile, name: str) -> bytes:

@@ -22,8 +22,15 @@ from .layout import (
     text_width,
     zone_ancestors,
 )
-from .model import Node, Spec, Zone
+from .model import ICON_SHAPE, MARKER_SHAPES, Node, Spec, Zone
 from .routing import RoutedEdge, edge_text_box
+from .shapes import (
+    DATA_SLANT,
+    LABEL_LINE_H,
+    SUBLABEL_LINE_H,
+    SUBPROCESS_BAR,
+    shape_text,
+)
 
 EDGE_COLORS = {
     "realtime": "#2563EB",
@@ -182,6 +189,78 @@ def _node_svg(
     return "".join(parts)
 
 
+def _outline_svg(node: Node, box: Box) -> str:
+    """Draw one shape's outline inside its box."""
+    center_x, center_y = box.x + box.w / 2, box.y + box.h / 2
+    paint = f'fill="#FFFFFF" stroke="{node.color}" stroke-width="1.5"'
+    if node.shape in ("start", "end"):
+        radius = box.w / 2
+        dot = f'<circle cx="{center_x:g}" cy="{center_y:g}" fill="{node.color}" r="'
+        if node.shape == "start":
+            return f'{dot}{radius:g}"/>'
+        ring = f'<circle cx="{center_x:g}" cy="{center_y:g}" r="{radius - 0.75:g}" {paint}/>'
+        return f'{ring}{dot}{radius - 5:g}"/>'
+    if node.shape in ("decision", "choice"):
+        corners = f"M{center_x:g},{box.y:g} L{box.x2:g},{center_y:g} L{center_x:g},{box.y2:g} L{box.x:g},{center_y:g} z"
+        return f'<path d="{corners}" {paint}/>'
+    if node.shape == "data":
+        corners = f"M{box.x + DATA_SLANT:g},{box.y:g} L{box.x2:g},{box.y:g} L{box.x2 - DATA_SLANT:g},{box.y2:g} L{box.x:g},{box.y2:g} z"
+        return f'<path d="{corners}" {paint}/>'
+    radius = {"terminal": box.h / 2, "state": 10}.get(node.shape, 3)
+    outline = f'<rect x="{box.x:g}" y="{box.y:g}" width="{box.w:g}" height="{box.h:g}" rx="{radius:g}" {paint}/>'
+    if node.shape == "subprocess":
+        for x in (box.x + SUBPROCESS_BAR, box.x2 - SUBPROCESS_BAR):
+            outline += f'<path d="M{x:g},{box.y:g} V{box.y2:g}" {paint}/>'
+    return outline
+
+
+def _text_lines_svg(
+    lines: list[str], x: float, y: float, line_height: float, attributes: str
+) -> str:
+    if not lines:
+        return ""
+    spans = "".join(
+        f'<tspan x="{x:g}" y="{y + index * line_height:g}">{_escape(line)}</tspan>'
+        for index, line in enumerate(lines)
+    )
+    return f'<text text-anchor="middle" {attributes}>{spans}</text>'
+
+
+def _shape_svg(node: Node, box: Box, source_badges: bool) -> str:
+    """Draw a flowchart or state node with its text centred inside the outline."""
+    source_ids = node.sources if source_badges else ()
+    parts = [
+        f'<g id="node-{_escape(node.id)}"{_source_attributes(source_ids)}',
+        _outline_svg(node, box),
+    ]
+    if node.shape not in MARKER_SHAPES:
+        text = shape_text(node)
+        x, top = box.x + box.w / 2, box.y + (box.h - text.height) / 2
+        parts.append(
+            _text_lines_svg(
+                text.label,
+                x,
+                top + NODE_LABEL_FONT_SIZE,
+                LABEL_LINE_H,
+                f'font-size="{NODE_LABEL_FONT_SIZE:g}" font-weight="600" fill="#1F2937"',
+            )
+        )
+        top += len(text.label) * LABEL_LINE_H
+        parts.append(
+            _text_lines_svg(
+                text.sublabel,
+                x,
+                top + NODE_SUBLABEL_FONT_SIZE,
+                SUBLABEL_LINE_H,
+                f'font-size="{NODE_SUBLABEL_FONT_SIZE:g}" fill="#6B7280"',
+            )
+        )
+        top += len(text.sublabel) * SUBLABEL_LINE_H
+        parts.append(_source_badge(source_ids, x, top + SOURCE_BADGE_FONT_SIZE + 2))
+    parts.append("</g>")
+    return "".join(parts)
+
+
 def _zone_svg(zone: Zone, box: Box) -> str:
     return (
         f'<g id="zone-{_escape(zone.id)}">'
@@ -303,6 +382,9 @@ def emit_svg(
     for zone_id, zone_box in zone_boxes.items():
         parts.append(_zone_title_svg(zone_by_id[zone_id], zone_box))
     for node in spec.nodes:
+        if node.shape != ICON_SHAPE:
+            parts.append(_shape_svg(node, node_boxes[node.id], source_badges))
+            continue
         parts.append(
             _node_svg(
                 node,

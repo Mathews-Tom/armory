@@ -30,7 +30,7 @@ from .icons import (
     IconLookup,
 )
 from .layout import box_evidence
-from .model import Spec
+from .model import ARCHITECTURE, Spec
 from .receipts import comparison_receipt, receipt as build_receipt, sha256
 from .pipeline import RenderResult, render
 from .routing import edge_label_box
@@ -40,6 +40,14 @@ from .spec import SpecError, load_spec
 EXIT_OK = 0
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
+
+
+def _extra_checks(spec: Spec | None) -> tuple[str, ...]:
+    """Name the checks this spec opts into through its profile or diagram type."""
+    if spec is None:
+        return ()
+    profile = ("profile",) if spec.profile is not None else ()
+    return profile if spec.type == ARCHITECTURE else (*profile, "flow")
 
 
 def _layout_report(spec: Spec, result: RenderResult) -> dict[str, object]:
@@ -258,7 +266,7 @@ def _validate(
         diagnostics,
         quality,
         delivery_stage="check" if result is not None and not result.ok else None,
-        profile_active=spec is not None and spec.profile is not None,
+        extra_checks=_extra_checks(spec),
         evidence=evidence,
     )
     if layout_json and spec is not None and result is not None:
@@ -343,7 +351,7 @@ def _deliver(
                     quality,
                     output=output,
                     delivery_stage="render",
-                    profile_active=spec is not None and spec.profile is not None,
+                    extra_checks=_extra_checks(spec),
                     evidence=evidence,
                 )
                 return EXIT_FAILURE, receipt, diagnostics
@@ -391,7 +399,7 @@ def _deliver(
                     quality,
                     output=output,
                     delivery_stage="check",
-                    profile_active=spec is not None and spec.profile is not None,
+                    extra_checks=_extra_checks(spec),
                     evidence=evidence,
                 )
                 return EXIT_FAILURE, receipt, diagnostics
@@ -415,7 +423,7 @@ def _deliver(
                 output=output,
                 written=True,
                 delivery_stage="commit",
-                profile_active=spec is not None and spec.profile is not None,
+                extra_checks=_extra_checks(spec),
                 evidence=evidence,
                 artifacts=artifacts,
             )
