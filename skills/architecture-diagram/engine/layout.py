@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import hypot
+from unicodedata import east_asian_width
 
-from .model import Node, Spec, Zone
+from .model import ICON_SHAPE, Node, Spec, Zone
 from .spec import _spec_error
 
 ICON = 64
@@ -34,11 +35,18 @@ _WIDE = set("MWm@%")
 _CAPITAL_WIDTH = 0.68
 
 
+def is_full_width(character: str) -> bool:
+    """Recognize CJK characters and emoji, which take a whole em each."""
+    return not character.isascii() and east_asian_width(character) in ("W", "F")
+
+
 def text_width(text: str, font_size: float) -> float:
     """Estimate the rendered width of text in the system UI font stack."""
     total = 0.0
     for character in text:
-        if character in _NARROW:
+        if is_full_width(character):
+            total += 1.0
+        elif character in _NARROW:
             total += 0.32
         elif character in _WIDE:
             total += 0.82
@@ -97,7 +105,9 @@ def node_height(node: Node) -> int:
 
 
 def node_ink_boxes(node: Node, box: Box) -> list[Box]:
-    """Return the painted icon square and each block of text beneath it."""
+    """Return the areas a node paints: its shape, or its icon and text blocks."""
+    if node.shape != ICON_SHAPE:
+        return [box]
     text_w = min(
         box.w,
         max(

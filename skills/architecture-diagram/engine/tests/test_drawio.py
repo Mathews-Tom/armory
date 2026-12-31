@@ -89,17 +89,17 @@ def test_projects_every_editable_category_into_independent_cells() -> None:
     assert cells["icon-service"].attrib["parent"] == "node-service"
     assert cells["label-service"].attrib == {
         "id": "label-service",
-        "value": "Service & API",
+        "value": "Service &amp; API",
         "style": "text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontColor=#1F2937;",
         "parent": "node-service",
         "vertex": "1",
     }
-    assert cells["sublabel-service"].attrib["value"] == "Private <tier>"
+    assert cells["sublabel-service"].attrib["value"] == "Private &lt;tier&gt;"
     assert cells["edge-egress-0"].attrib["parent"] == "1"
     assert cells["edge-egress-0"].attrib["source"] == "node-public"
     assert cells["edge-egress-0"].attrib["target"] == "node-service"
     assert cells["edge-label-egress-0"].attrib["parent"] == "edge-egress-0"
-    assert cells["edge-label-egress-0"].attrib["value"] == "HTTPS & TLS"
+    assert cells["edge-label-egress-0"].attrib["value"] == "HTTPS &amp; TLS"
 
 
 def test_projected_references_are_resolvable_and_routes_are_retained() -> None:

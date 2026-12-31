@@ -1,14 +1,23 @@
-"""Deterministic, self-contained mxGraph projection for architecture diagrams."""
+"""Deterministic, self-contained mxGraph projection of a rendered diagram."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from html import escape
 from urllib.parse import quote
 import xml.etree.ElementTree as ElementTree
 
-from .layout import Box, ICON, icon_box, zone_ancestors
-from .model import Node, Spec, Zone
+from .layout import NODE_SUBLABEL_FONT_SIZE, Box, ICON, icon_box, zone_ancestors
+from .model import ICON_SHAPE, MARKER_SHAPES, Node, Spec, Zone
 from .pipeline import RenderResult
-from .routing import RoutedEdge
+from .routing import ARROW_HEAD_LENGTH, Point, RoutedEdge
+from .shapes import (
+    DATA_SLANT,
+    STATE_RADIUS,
+    SUBPROCESS_BAR,
+    shape_text,
+    terminal_radius,
+)
 from .svg import EDGE_COLORS
 
 _MXFILE_ID = "architecture-diagram"
@@ -19,6 +28,11 @@ _DEFAULT_PARENT_ID = "1"
 def _number(value: float) -> str:
     """Serialize one computed coordinate without representation drift."""
     return f"{value:g}"
+
+
+def _html_text(text: str) -> str:
+    """Escape authored text, because every cell's value is read as HTML."""
+    return escape(text, quote=False)
 
 
 def _cell_id(kind: str, authored_id: str) -> str:
@@ -111,6 +125,45 @@ def _text_style(color: str, *, bold: bool = False) -> str:
     return f"text;html=1;align=center;verticalAlign=middle;{weight}fontColor={color};"
 
 
+def _shape_style(node: Node, box: Box) -> str:
+    """Return the native draw.io shape, so it stays editable as that shape."""
+    # draw.io reads an absolute arcSize as the corner diameter.
+    rounded = "rounded=1;absoluteArcSize=1;arcSize="
+    outline = {
+        "process": "rounded=0;",
+        "state": f"{rounded}{2 * STATE_RADIUS};",
+        "terminal": f"{rounded}{_number(2 * terminal_radius(box))};",
+        "decision": "rhombus;",
+        "choice": "rhombus;",
+        "data": f"shape=parallelogram;perimeter=parallelogramPerimeter;size={DATA_SLANT};fixedSize=1;",
+        "subprocess": f"shape=process;size={SUBPROCESS_BAR};fixedSize=1;backgroundOutline=1;",
+        "start": "ellipse;aspect=fixed;",
+        "end": "shape=endState;perimeter=ellipsePerimeter;aspect=fixed;",
+    }[node.shape]
+    fill = node.color if node.shape in ("start", "end") else "#FFFFFF"
+    return (
+        f"{outline}whiteSpace=wrap;html=1;fillColor={fill};"
+        f"strokeColor={node.color};fontColor=#1F2937;"
+    )
+
+
+def _shape_value(node: Node, *, source_badges: bool) -> str:
+    if node.shape in MARKER_SHAPES:
+        return ""
+    # The computed line breaks keep text inside slanted and round outlines.
+    text = shape_text(node)
+    lines = [f"<b>{_html_text(line)}</b>" for line in text.label]
+    lines += [
+        f'<font color="#6B7280" style="font-size: {NODE_SUBLABEL_FONT_SIZE:g}px">'
+        f"{_html_text(line)}</font>"
+        for line in text.sublabel
+    ]
+    if source_badges and node.sources:
+        badge = f"VERIFIED SRC {len(node.sources)}"
+        lines.append(f'<font color="#047857"><b>{badge}</b></font>')
+    return "<br>".join(lines)
+
+
 def _append_node(
     root: ElementTree.Element,
     node: Node,
@@ -124,9 +177,18 @@ def _append_node(
         _cell_id("zone", node.zone) if node.zone is not None else _DEFAULT_PARENT_ID
     )
     node_id = _cell_id("node", node.id)
-    node_cell = _cell(node_id, "", _node_style(node), parent_id, vertex=True)
+    drawn_as_shape = node.shape != ICON_SHAPE
+    node_cell = _cell(
+        node_id,
+        _shape_value(node, source_badges=source_badges) if drawn_as_shape else "",
+        _shape_style(node, node_box) if drawn_as_shape else _node_style(node),
+        parent_id,
+        vertex=True,
+    )
     _geometry(node_cell, _relative_box(node_box, parent_box))
     root.append(node_cell)
+    if drawn_as_shape:
+        return
 
     visible_icon = icon_box(node_box)
     icon = result.icons[node.id]
@@ -151,7 +213,7 @@ def _append_node(
 
     label_cell = _cell(
         _cell_id("label", node.id),
-        node.label,
+        _html_text(node.label),
         _text_style("#1F2937", bold=True),
         node_id,
         vertex=True,
@@ -162,7 +224,7 @@ def _append_node(
     if node.sublabel:
         sublabel_cell = _cell(
             _cell_id("sublabel", node.id),
-            node.sublabel,
+            _html_text(node.sublabel),
             _text_style("#6B7280"),
             node_id,
             vertex=True,
@@ -182,12 +244,20 @@ def _append_node(
         root.append(badge_cell)
 
 
+def _arrow_tip(points: Sequence[Point]) -> Point:
+    """Extend a route by its arrowhead, which draw.io draws up to the last point."""
+    (from_x, from_y), (x, y) = points[-2:]
+    length = abs(x - from_x) + abs(y - from_y)
+    reach = ARROW_HEAD_LENGTH / length if length else 0
+    return x + (x - from_x) * reach, y + (y - from_y) * reach
+
+
 def _attachment_style(result: RenderResult, routed: RoutedEdge) -> str:
     """Pin both line ends to the computed points instead of the cell centers."""
     parts = []
     for prefix, node_id, (x, y) in (
         ("exit", routed.edge.src, routed.points[0]),
-        ("entry", routed.edge.dst, routed.points[-1]),
+        ("entry", routed.edge.dst, _arrow_tip(routed.points)),
     ):
         box = result.node_boxes[node_id]
         relative_x = min(max((x - box.x) / box.w, 0), 1)
@@ -235,7 +305,7 @@ def _append_edge(
     if edge.label:
         label_cell = _cell(
             f"{_cell_id('edge-label', semantic_id)}-{edge_index}",
-            edge.label,
+            _html_text(edge.label),
             _text_style(color),
             edge_id,
             vertex=True,
@@ -306,7 +376,7 @@ def emit_drawio(
         )
         zone_cell = _cell(
             _cell_id("zone", zone.id),
-            zone.label,
+            _html_text(zone.label),
             _zone_style(zone),
             parent_id,
             vertex=True,

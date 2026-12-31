@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 import yaml
 
 from .diagnostics import Diagnostic, SEVERITY_ERROR
-from .model import Edge, Node, SourceReference, Spec, Zone
+from .model import (
+    ARCHITECTURE,
+    DIAGRAM_SHAPES,
+    MARKER_SHAPES,
+    Edge,
+    Node,
+    SourceReference,
+    Spec,
+    Zone,
+)
 
 
 class SpecError(ValueError):
@@ -16,6 +26,17 @@ class SpecError(ValueError):
     def __init__(self, diagnostic: Diagnostic) -> None:
         super().__init__(diagnostic.message)
         self.diagnostic = diagnostic
+
+
+def _json_safe(value: object) -> object:
+    """Convert an authored YAML value to one a JSON receipt can carry."""
+    if value is None or isinstance(value, (str, int, float)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return str(value)
 
 
 def _spec_error(
@@ -30,11 +51,51 @@ def _spec_error(
             code=code,
             severity=SEVERITY_ERROR,
             message=message,
-            subject=subject or {},
-            evidence=evidence or {},
+            subject={key: _json_safe(item) for key, item in (subject or {}).items()},
+            evidence={key: _json_safe(item) for key, item in (evidence or {}).items()},
             supported_fixes=supported_fixes,
         )
     )
+
+
+class _SpecLoader(yaml.SafeLoader):
+    """Read names and labels as written, so `label: yes` stays the text "yes"."""
+
+    _TEXT_FIELDS = frozenset(
+        ("id", "label", "sublabel", "title", "from", "to", "zone", "parent")
+    )
+    _TYPED_TAGS = frozenset(
+        f"tag:yaml.org,2002:{kind}" for kind in ("bool", "int", "float", "timestamp")
+    )
+
+    def construct_mapping(
+        self, node: yaml.MappingNode, deep: bool = False
+    ) -> dict[object, object]:
+        self.flatten_mapping(node)
+        node.value = [(key, self._as_text(key, value)) for key, value in node.value]
+        mapping: dict[object, object] = super().construct_mapping(node, deep)
+        return mapping
+
+    def _as_text(self, key: yaml.Node, value: yaml.Node) -> yaml.Node:
+        if key.value == "sources" and isinstance(value, yaml.SequenceNode):
+            items = [self._scalar_text(item) for item in value.value]
+            return yaml.SequenceNode(value.tag, items, value.start_mark, value.end_mark)
+        is_text = isinstance(key, yaml.ScalarNode) and key.value in self._TEXT_FIELDS
+        return self._scalar_text(value) if is_text else value
+
+    def _scalar_text(self, value: yaml.Node) -> yaml.Node:
+        # A new node, because an alias can share this one with a typed field.
+        if value.tag not in self._TYPED_TAGS:
+            return value
+        return yaml.ScalarNode(
+            "tag:yaml.org,2002:str", value.value, value.start_mark, value.end_mark
+        )
+
+
+def _text_or(raw: dict[str, Any], field_name: str, default: str) -> str:
+    """Return a text field, treating a blank `label:` like a missing one."""
+    value = raw.get(field_name)
+    return default if value is None else str(value)
 
 
 _SOURCE_REVISION = re.compile(r"[0-9a-fA-F]{40}\Z")
@@ -213,9 +274,56 @@ def _parse_source_attachments(
     return tuple(parsed)
 
 
+def _parse_shape(raw: dict[str, object], diagram_type: str) -> str:
+    """Return a node's shape, rejecting fields its diagram type cannot draw."""
+    allowed = DIAGRAM_SHAPES[diagram_type]
+    shape = raw.get("shape", allowed[0])
+    if shape not in allowed:
+        raise _spec_error(
+            "spec/invalid-shape",
+            f"node {raw['id']!r} has shape {shape!r}, "
+            f"which type {diagram_type!r} does not draw",
+            subject={"node": raw["id"]},
+            evidence={"shape": shape, "allowed_shapes": list(allowed)},
+            supported_fixes=(
+                f"set `shape` to one of: {', '.join(allowed)}",
+                "set the top-level `type` to the diagram this shape belongs to",
+            ),
+        )
+    undrawn: tuple[str, ...] = ()
+    if diagram_type != ARCHITECTURE:
+        undrawn = ("service",)
+    if shape in MARKER_SHAPES:
+        undrawn += ("label", "sublabel", "sources")
+    for field_name in undrawn:
+        if raw.get(field_name):
+            raise _spec_error(
+                "spec/undrawn-field",
+                f"node {raw['id']!r} sets {field_name!r}, "
+                f"which shape {shape!r} does not draw",
+                subject={"node": raw["id"]},
+                evidence={"field": field_name, "shape": shape},
+                supported_fixes=(
+                    f"drop `{field_name}`",
+                    "put the text on a connection or a neighbouring node",
+                ),
+            )
+    return str(shape)
+
+
 def load_spec(text: str) -> Spec:
     """Parse and validate one authored YAML specification."""
-    data = yaml.safe_load(text) or {}
+    try:
+        data = yaml.load(text, Loader=_SpecLoader) or {}
+    except yaml.YAMLError as exc:
+        raise _spec_error(
+            "spec/invalid-yaml",
+            f"spec is not valid YAML: {exc}",
+            supported_fixes=(
+                "quote text that contains `?`, `:`, `#`, or brackets",
+                "fix the indentation or punctuation at the reported line",
+            ),
+        ) from exc
     if "nodes" not in data or not data["nodes"]:
         raise _spec_error(
             "spec/no-nodes",
@@ -234,6 +342,23 @@ def load_spec(text: str) -> Spec:
                 "omit `profile` for the default visual-only validation",
                 "set `profile: deployment-ownership`",
             ),
+        )
+
+    diagram_type = data.get("type", ARCHITECTURE)
+    if not isinstance(diagram_type, str) or diagram_type not in DIAGRAM_SHAPES:
+        raise _spec_error(
+            "spec/unknown-type",
+            f"unknown diagram type: {diagram_type!r}",
+            evidence={"type": diagram_type, "known_types": list(DIAGRAM_SHAPES)},
+            supported_fixes=(f"set `type` to one of: {', '.join(DIAGRAM_SHAPES)}",),
+        )
+    if profile is not None and diagram_type != ARCHITECTURE:
+        raise _spec_error(
+            "spec/profile-type-mismatch",
+            f"profile {profile!r} applies to architecture diagrams, "
+            f"not to type {diagram_type!r}",
+            evidence={"profile": profile, "type": diagram_type},
+            supported_fixes=("drop `profile`", "set `type: architecture`"),
         )
 
     sources = _parse_sources(data)
@@ -273,12 +398,16 @@ def load_spec(text: str) -> Spec:
                 ),
             )
         node_ids.add(raw["id"])
+        shape = _parse_shape(raw, diagram_type)
         nodes.append(
             Node(
                 id=raw["id"],
-                label=raw.get("label", raw["id"]),
+                label=""
+                if shape in MARKER_SHAPES
+                else _text_or(raw, "label", raw["id"]),
+                shape=shape,
                 service=raw.get("service"),
-                sublabel=raw.get("sublabel", ""),
+                sublabel=_text_or(raw, "sublabel", ""),
                 zone=raw.get("zone"),
                 color=raw.get("color", "#3A3A3A"),
                 provider=raw.get("provider", provider),
@@ -319,7 +448,7 @@ def load_spec(text: str) -> Spec:
         zones.append(
             Zone(
                 id=raw["id"],
-                label=raw.get("label", raw["id"]),
+                label=_text_or(raw, "label", raw["id"]),
                 parent=raw.get("parent"),
                 kind=kind,
             )
@@ -378,7 +507,7 @@ def load_spec(text: str) -> Spec:
                 src=raw["from"],
                 dst=raw["to"],
                 id=raw.get("id"),
-                label=raw.get("label", ""),
+                label=_text_or(raw, "label", ""),
                 type=raw.get("type", "default"),
                 sources=_parse_source_attachments(
                     raw,
@@ -389,8 +518,11 @@ def load_spec(text: str) -> Spec:
         )
 
     return Spec(
-        title=data.get("title", ""),
-        direction=data.get("direction", "LR").upper(),
+        title=_text_or(data, "title", ""),
+        type=diagram_type,
+        direction=data.get(
+            "direction", "TB" if diagram_type == "flowchart" else "LR"
+        ).upper(),
         provider=provider,
         nodes=nodes,
         zones=zones,

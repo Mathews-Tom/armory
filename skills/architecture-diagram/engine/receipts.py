@@ -40,6 +40,8 @@ def check_name(diagnostic: Diagnostic) -> str:
         return "spec"
     if code.startswith("profile/"):
         return "profile"
+    if code.startswith("flow/"):
+        return "flow"
     if code in (
         "layout/node-overlap",
         "layout/zone-overlap",
@@ -70,10 +72,10 @@ def check_name(diagnostic: Diagnostic) -> str:
 
 
 def validation_receipt(
-    diagnostics: list[Diagnostic], quality: str, profile_active: bool = False
+    diagnostics: list[Diagnostic], quality: str, extra_checks: tuple[str, ...] = ()
 ) -> dict[str, object]:
     """Summarize validation checks without changing diagnostic detail."""
-    checks = _VALIDATION_CHECKS + (("profile",) if profile_active else ())
+    checks = _VALIDATION_CHECKS + extra_checks
     counts = count_by_severity(diagnostics)
     composition = [d for d in diagnostics if d.code.startswith("composition/")]
     if any(d.severity == SEVERITY_ERROR for d in composition):
@@ -107,7 +109,7 @@ def receipt(
     output: Path | None = None,
     written: bool = False,
     delivery_stage: str | None = None,
-    profile_active: bool = False,
+    extra_checks: tuple[str, ...] = (),
     evidence: dict[str, object] | None = None,
     artifacts: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
@@ -130,7 +132,7 @@ def receipt(
             "path": str(output) if output is not None else None,
             "written": written,
         },
-        "validation": validation_receipt(diagnostics, quality, profile_active),
+        "validation": validation_receipt(diagnostics, quality, extra_checks),
         "diagnostics": [diagnostic.to_dict() for diagnostic in diagnostics],
     }
     if evidence is not None:

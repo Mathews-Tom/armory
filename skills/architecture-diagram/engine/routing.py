@@ -18,8 +18,6 @@ from .layout import (
 )
 from .model import Edge, Spec
 
-PORT_GUTTER = 8.0
-PORT_MAX_SPACING = 14.0
 MIN_PORT_GAP = 10.0
 ARROW_HEAD_LENGTH = 6.0
 MIN_INTERIOR_ROUTE_SEGMENT = 16.0
@@ -87,8 +85,12 @@ def _build_route(
     return tuple(route)
 
 
-def _runs_along(route: tuple[Point, ...], other: Sequence[Point]) -> bool:
-    """Check whether two routes share a stretch closer than one arrowhead."""
+def _crowding(route: tuple[Point, ...], other: Sequence[Point]) -> float:
+    """Measure how far and how tightly two routes run side by side.
+
+    Stretches at least one arrowhead apart do not count.
+    """
+    total = 0.0
     for start, end in pairwise(route):
         for other_start, other_end in pairwise(other):
             axis = 0 if start[0] == end[0] else 1
@@ -102,9 +104,9 @@ def _runs_along(route: tuple[Point, ...], other: Sequence[Point]) -> bool:
                 max(start[1 - axis], end[1 - axis]),
                 max(other_start[1 - axis], other_end[1 - axis]),
             )
-            if high > low and abs(start[axis] - other_start[axis]) < MIN_PORT_GAP:
-                return True
-    return False
+            tightness = MIN_PORT_GAP - abs(start[axis] - other_start[axis])
+            total += max(high - low, 0) * max(tightness, 0)
+    return total
 
 
 def straighten_route(
@@ -115,14 +117,11 @@ def straighten_route(
 ) -> tuple[Point, ...]:
     """Return an orthogonal route without steps too short to read as turns.
 
-    A step stays when removing it would take a line end off its icon, or bring
-    the route alongside another one.
+    A step stays when removing it would take a line end off its node, or crowd
+    another route more than before.
     """
     lines = _route_lines(points)
-    already_close = [
-        other for other in others if _runs_along(_build_route(points, lines), other)
-    ]
-    others = [other for other in others if other not in already_close]
+    crowding = [_crowding(_build_route(points, lines), other) for other in others]
     index = 1
     while index < len(lines) - 1:
         before, after = lines[index - 1], lines[index + 1]
@@ -136,8 +135,9 @@ def straighten_route(
         for merged in choices:
             candidate = [*lines[: index - 1], merged, *lines[index + 2 :]]
             route = _build_route(points, candidate)
-            if not any(_runs_along(route, other) for other in others):
-                lines = candidate
+            candidate_crowding = [_crowding(route, other) for other in others]
+            if all(new <= old for new, old in zip(candidate_crowding, crowding)):
+                lines, crowding = candidate, candidate_crowding
                 index = 1
                 break
         else:

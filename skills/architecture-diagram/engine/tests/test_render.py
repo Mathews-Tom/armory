@@ -373,6 +373,42 @@ class TestRouting:
 
         assert [d.code for d in result.diagnostics] == []
 
+    @pytest.mark.parametrize("direction", ["LR", "TB"])
+    def test_loop_inside_a_zone_starts_where_the_flow_enters(
+        self, direction: str
+    ) -> None:
+        boxes = _render_boxes(
+            f"direction: {direction}\n"
+            "zones: [{id: z}]\n"
+            "nodes: [{id: a}, {id: idle, zone: z}, {id: busy, zone: z}]\n"
+            "edges:\n"
+            "  - {from: a, to: idle}\n"
+            "  - {from: idle, to: busy}\n"
+            "  - {from: busy, to: idle}\n"
+        )
+        axis = "x" if direction == "LR" else "y"
+
+        assert getattr(boxes["idle"], axis) < getattr(boxes["busy"], axis)
+
+    def test_parallel_lines_through_nested_groups_have_no_leftover_step(self) -> None:
+        spec = load_spec(
+            "direction: TB\n"
+            "zones: [{id: z0}, {id: z1}]\n"
+            "nodes:\n"
+            "  - {id: n0, sublabel: sub, zone: z0}\n"
+            "  - {id: n1, zone: z1}\n"
+            "  - {id: n2, sublabel: sub, zone: z0}\n"
+            "  - {id: n3, sublabel: sub, zone: z0}\n"
+            "  - {id: n4}\n"
+            "edges:\n"
+            "  - {from: n1, to: n2}\n  - {from: n2, to: n4}\n"
+            "  - {from: n2, to: n3}\n  - {from: n2, to: n3}\n"
+            "  - {from: n0, to: n3, label: call}\n"
+            "  - {from: n2, to: n3}\n  - {from: n2, to: n3, label: call}\n"
+        )
+
+        assert do_render(spec, _icon_lookup, "showcase").diagnostics == []
+
 
 class TestStraightenRoute:
     ANYWHERE = PortSide(-1000, 1000, ())
@@ -416,6 +452,17 @@ class TestStraightenRoute:
         assert crowded == ((0, 0), (0, 46), (200, 46), (200, 90))
         assert alone == ((0, 0), (0, 32), (200, 32), (200, 90))
 
+    def test_a_line_already_close_in_one_place_is_not_covered_in_another(self) -> None:
+        points = [(0.0, 0.0), (100.0, 0.0), (100.0, 14.0), (900.0, 14.0)]
+        other = [(0.0, 8.0), (50.0, 8.0), (50.0, 30.0), (150.0, 30.0)]
+        other += [(150.0, 1.0), (900.0, 1.0)]
+
+        crowded = straighten_route(points, self.NOWHERE, self.ANYWHERE, [other])
+        alone = straighten_route(points, self.NOWHERE, self.ANYWHERE, [])
+
+        assert crowded == tuple(points)
+        assert alone == ((0, 0), (900, 0))
+
     def test_absorbs_subpixel_slant(self) -> None:
         points = [(0.0, 0.0), (50.0, 0.0), (50.0, 40.0), (100.0, 41.0)]
 
@@ -426,6 +473,19 @@ class TestStraightenRoute:
 
 class TestLayoutEngineAvailability:
     SPEC = "nodes:\n  - id: a\n"
+
+    def test_node_that_cannot_start_is_a_coded_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        broken = tmp_path / "node"
+        broken.write_bytes(b"\x00not a program")
+        broken.chmod(0o755)
+        monkeypatch.setenv("PATH", str(tmp_path))
+
+        assert self._code() == "engine/node-missing"
+
+    def test_unreadable_engine_file_is_not_verified(self, tmp_path: Path) -> None:
+        assert not fetch_layout.is_verified(tmp_path)
 
     def _code(self) -> str:
         with pytest.raises(SpecError) as raised:

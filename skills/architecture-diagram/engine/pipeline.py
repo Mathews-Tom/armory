@@ -22,6 +22,7 @@ from .geometry_checks import (
     check_route_rhythm,
 )
 from .elk import compute_layout
+from .flow_checks import check_flow
 from .icons import IconCacheError, IconLookup, IconRef
 from .layout import Box
 from .model import Spec
@@ -67,6 +68,7 @@ def render(
         spec = _without_sources(spec)
     diagnostics: list[Diagnostic] = []
     diagnostics += check_deployment_profile(spec)
+    diagnostics += check_flow(spec)
     layout = compute_layout(spec)
     node_boxes, zone_boxes = layout.node_boxes, layout.zone_boxes
     routed_edges = layout.routed_edges

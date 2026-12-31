@@ -1,8 +1,20 @@
-"""Authored architecture-diagram model objects."""
+"""Authored diagram model objects."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+ARCHITECTURE = "architecture"
+ICON_SHAPE = "icon"
+
+# The shapes each diagram type accepts; the first is its default.
+DIAGRAM_SHAPES = {
+    ARCHITECTURE: (ICON_SHAPE,),
+    "flowchart": ("process", "decision", "terminal", "data", "subprocess"),
+    "state": ("state", "start", "end", "choice"),
+}
+# Fixed symbols that have no room for text.
+MARKER_SHAPES = ("start", "end", "choice")
 
 
 @dataclass(frozen=True)
@@ -28,6 +40,7 @@ class Node:
     external: bool = False
     storage: bool = False
     sources: tuple[str, ...] = ()
+    shape: str = ICON_SHAPE
 
 
 @dataclass
@@ -58,3 +71,4 @@ class Spec:
     edges: list[Edge]
     profile: str | None = None
     sources: list[SourceReference] = field(default_factory=list)
+    type: str = ARCHITECTURE

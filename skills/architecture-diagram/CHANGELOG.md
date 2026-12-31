@@ -1,5 +1,19 @@
 # Changelog — Architecture Diagram
 
+## 3.1.0
+
+- New `type: flowchart` and `type: state`, with a `shape` per node: process, decision, terminal, data and subprocess, or state, start, end and choice. Omitting `type` still draws an architecture diagram.
+- Flowchart and state boxes grow to fit their text instead of rejecting long labels.
+- New blocking `flow/*` findings for these types: unlabelled, duplicate or missing branches, unreachable nodes, and connections into a start or out of an end.
+- `compare` reports a changed `shape`.
+- `label: yes`, `label: 404` and `id: 1` are read as text. They previously ended in a traceback.
+- Chinese, Japanese and Korean text is measured at its full width and wraps between characters. An architecture label that overflowed its node is now shrunk, or rejected when it cannot fit.
+- draw.io companions escape `<` and `&` in labels, so `a<b` is no longer read as markup, and left-to-right arrows reach the icon instead of stopping 6px short.
+- Invalid YAML reports `spec/invalid-yaml`, and a refused date value still produces a JSON receipt. Both previously ended in a traceback.
+- A loop inside a zone starts where the flow enters the zone. It could previously be drawn backwards.
+- Straightening a line no longer moves it on top of a neighbouring line.
+- A Node.js that does not start, or an unreadable layout-engine file, reports its coded error instead of a traceback.
+
 ## 3.0.0
 
 - BREAKING: layout now needs Node.js and a one-time `python3 -m engine.fetch_layout`, which installs a pinned, digest-checked copy of the ELK layout engine into the user cache. Without either, commands exit 1 with `engine/node-missing` or `engine/not-installed`.

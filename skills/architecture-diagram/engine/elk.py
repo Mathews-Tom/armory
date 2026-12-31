@@ -6,37 +6,40 @@ import json
 import shutil
 import subprocess
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .fetch_layout import INSTALL_COMMAND, bundle_path, is_verified
+from .geometry_checks import check_route_rhythm, count_crossings
 from .layout import (
     EDGE_LABEL_FONT_SIZE,
     ICON,
     MARGIN,
-    NODE_W,
     TITLE_H,
     ZONE_LABEL_H,
     ZONE_PAD,
     Box,
-    icon_box,
-    node_height,
     require_populated_zones,
 )
-from .model import Edge, Node, Spec
+from .model import ARCHITECTURE, ICON_SHAPE, Edge, Node, Spec
 from .routing import (
     ARROW_HEAD_LENGTH,
     LABEL_ROUTE_GAP,
-    PORT_GUTTER,
-    PORT_MAX_SPACING,
     Point,
     PortSide,
     RoutedEdge,
     edge_text_size,
     place_labels,
     straighten_route,
+)
+from .shapes import (
+    PORT_GUTTER,
+    PORT_MAX_SPACING,
+    node_size,
+    side_inset,
+    side_range,
 )
 from .spec import _spec_error
 
@@ -48,6 +51,9 @@ PARALLEL_LINE_GAP = 14
 
 # ELK's JSON is untyped at this boundary; `_read_layout` turns it into boxes.
 ElkGraph = dict[str, Any]
+
+# One end of one edge: its index in the spec, then whether it leaves the node.
+LineEnd = tuple[int, bool]
 
 _RUNNER = Path(__file__).with_name("elk_runner.js")
 
@@ -67,6 +73,8 @@ def _padding(top: float, side: float) -> str:
 
 def _port_gap(spec: Spec, zone_id: str | None) -> float:
     """Return a line spacing that fits the busiest icon side in one container."""
+    if spec.type != ARCHITECTURE:
+        return PORT_MAX_SPACING
     outgoing = Counter(edge.src for edge in spec.edges)
     incoming = Counter(edge.dst for edge in spec.edges)
     busiest = max(
@@ -80,8 +88,8 @@ def _port_gap(spec: Spec, zone_id: str | None) -> float:
     return min(PORT_MAX_SPACING, (ICON - 2 * PORT_GUTTER) / max(busiest - 1, 1))
 
 
-def _spacing_options(spec: Spec, zone_id: str | None) -> dict[str, str]:
-    """Return the gaps inside one container; ELK does not pass them to zones."""
+def _container_options(spec: Spec, zone_id: str | None) -> dict[str, str]:
+    """Return the options ELK reads per container instead of passing to zones."""
     return {
         "elk.spacing.portPort": f"{_port_gap(spec, zone_id):g}",
         "elk.layered.spacing.nodeNodeBetweenLayers": str(LAYER_GAP),
@@ -92,12 +100,13 @@ def _spacing_options(spec: Spec, zone_id: str | None) -> dict[str, str]:
         "elk.spacing.edgeEdge": str(PARALLEL_LINE_GAP),
         "elk.spacing.edgeLabel": str(LABEL_ROUTE_GAP),
         "elk.spacing.nodeSelfLoop": str(LINE_GAP),
+        "elk.layered.cycleBreaking.strategy": "DFS_NODE_ORDER",
     }
 
 
 def _root_options(spec: Spec) -> dict[str, str]:
     return {
-        **_spacing_options(spec, None),
+        **_container_options(spec, None),
         "elk.algorithm": "layered",
         "elk.direction": "DOWN" if spec.direction == "TB" else "RIGHT",
         "elk.edgeRouting": "ORTHOGONAL",
@@ -107,49 +116,98 @@ def _root_options(spec: Spec) -> dict[str, str]:
         "elk.randomSeed": "1",
         "elk.layered.thoroughness": "50",
         "elk.padding": _padding(MARGIN + TITLE_H, MARGIN),
-        "elk.layered.cycleBreaking.strategy": "DFS_NODE_ORDER",
         "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
         "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
         "elk.layered.nodePlacement.favorStraightEdges": "true",
     }
 
 
-def _node_graph(spec: Spec, node: Node) -> ElkGraph:
-    """Describe a node so that lines attach to its icon, never to its text.
+def _sides_ahead(spec: Spec) -> dict[LineEnd, str]:
+    """Attach every line end so that it follows the diagram's direction."""
+    ahead, behind = ("SOUTH", "NORTH") if spec.direction == "TB" else ("EAST", "WEST")
+    return {
+        (index, leaving): ahead if leaving else behind
+        for index in range(len(spec.edges))
+        for leaving in (True, False)
+    }
 
-    Left to right, the node is the icon and its text hangs below as a label.
-    Top to bottom, lines leave below the text, so the text is part of the node.
+
+def _sides_from_corners(
+    spec: Spec, sides: dict[LineEnd, str], layout: Layout
+) -> dict[LineEnd, str]:
+    """Give two or three branches a corner each, in the order `layout` has them.
+
+    Of two, the first one that moves the flow forward goes straight ahead.
     """
-    top_to_bottom = spec.direction == "TB"
-    out_side, in_side = ("SOUTH", "NORTH") if top_to_bottom else ("EAST", "WEST")
-    outgoing = [i for i, edge in enumerate(spec.edges) if edge.src == node.id]
-    incoming = [i for i, edge in enumerate(spec.edges) if edge.dst == node.id]
-    height = node_height(node)
+    axis = 0 if spec.direction == "TB" else 1
+    before, after = ("WEST", "EAST") if axis == 0 else ("NORTH", "SOUTH")
+    sides = dict(sides)
+
+    def position(node_id: str) -> float:
+        box = layout.node_boxes[node_id]
+        return box.y if axis == 0 else box.x
+
+    for node in spec.nodes:
+        leaving = [i for i, edge in enumerate(spec.edges) if edge.src == node.id]
+        if node.shape not in ("decision", "choice") or len(leaving) not in (2, 3):
+            continue
+        ordered = sorted(
+            leaving, key=lambda index: layout.routed_edges[index].points[0][axis]
+        )
+        leading_on = [
+            index
+            for index in leaving
+            if position(spec.edges[index].dst) > position(node.id)
+        ]
+        straight = ordered[1] if len(ordered) == 3 else (leading_on or leaving)[0]
+        for index in leaving:
+            if index != straight:
+                turns_before = ordered.index(index) < ordered.index(straight)
+                sides[index, True] = before if turns_before else after
+    return sides
+
+
+def _node_sizes(spec: Spec, sides: dict[LineEnd, str]) -> dict[str, tuple[int, int]]:
+    line_ends: dict[str, Counter[str]] = {node.id: Counter() for node in spec.nodes}
+    for (index, leaving), side in sides.items():
+        edge = spec.edges[index]
+        line_ends[edge.src if leaving else edge.dst][side] += 1
+    return {node.id: node_size(node, line_ends[node.id]) for node in spec.nodes}
+
+
+def _node_graph(
+    spec: Spec, node: Node, size: tuple[int, int], sides: dict[LineEnd, str]
+) -> ElkGraph:
+    """Describe a node so that lines attach to its outline, never to its text.
+
+    A left-to-right icon is the node and its text hangs below as a label. Top
+    to bottom, lines leave below the text, so the text is part of the node.
+    """
+    width, height = size
+    text_hangs = node.shape == ICON_SHAPE and spec.direction != "TB"
     graph: ElkGraph = {
         "id": f"node:{node.id}",
-        "width": NODE_W,
-        "height": height if top_to_bottom else ICON,
+        "width": width,
+        "height": ICON if text_hangs else height,
         "ports": [
             {
-                "id": f"port:{index}:{end}",
+                "id": f"port:{index}:{'out' if leaving else 'in'}",
                 "width": 0,
                 "height": 0,
-                "layoutOptions": {"elk.port.side": side},
+                "layoutOptions": {"elk.port.side": sides[index, leaving]},
             }
-            for indices, end, side in (
-                (outgoing, "out", out_side),
-                (incoming, "in", in_side),
-            )
-            for index in indices
+            for leaving in (True, False)
+            for index, edge in enumerate(spec.edges)
+            if (edge.src if leaving else edge.dst) == node.id
         ],
         "layoutOptions": {
             "elk.portConstraints": "FIXED_SIDE",
             "elk.portAlignment.default": "CENTER",
         },
     }
-    if not top_to_bottom:
+    if text_hangs:
         graph["labels"] = [
-            {"text": node.label, "width": NODE_W, "height": height - ICON}
+            {"text": node.label, "width": width, "height": height - ICON}
         ]
         graph["layoutOptions"] |= {
             "elk.nodeLabels.placement": "OUTSIDE V_BOTTOM H_CENTER",
@@ -171,14 +229,16 @@ def _edge_graph(index: int, edge: Edge) -> ElkGraph:
     return graph
 
 
-def build_graph(spec: Spec) -> ElkGraph:
+def build_graph(
+    spec: Spec, sizes: dict[str, tuple[int, int]], sides: dict[LineEnd, str]
+) -> ElkGraph:
     """Translate an authored spec into one nested ELK graph."""
     zones: dict[str, ElkGraph] = {
         zone.id: {
             "id": f"zone:{zone.id}",
             "children": [],
             "layoutOptions": {
-                **_spacing_options(spec, zone.id),
+                **_container_options(spec, zone.id),
                 "elk.padding": _padding(ZONE_PAD + ZONE_LABEL_H, ZONE_PAD),
             },
         }
@@ -196,7 +256,7 @@ def build_graph(spec: Spec) -> ElkGraph:
     has_incoming = {edge.dst for edge in spec.edges if edge.src != edge.dst}
     placed: set[str] = set()
     for node in sorted(spec.nodes, key=lambda node: node.id in has_incoming):
-        child, zone_id = _node_graph(spec, node), node.zone
+        child, zone_id = _node_graph(spec, node, sizes[node.id], sides), node.zone
         while zone_id is not None:
             zones[zone_id]["children"].append(child)
             if zone_id in placed:
@@ -239,6 +299,13 @@ def _run_elk(graph: ElkGraph) -> ElkGraph:
             failure = completed.stderr.strip()[-500:]
     except subprocess.TimeoutExpired:
         failure = f"no result after {ELK_TIMEOUT_SECONDS}s"
+    except OSError as exc:
+        raise _spec_error(
+            "engine/node-missing",
+            f"layout needs Node.js, but {node} did not start: {exc}",
+            evidence={"path": node},
+            supported_fixes=("reinstall Node.js and rerun the command",),
+        ) from exc
     if failure is not None:
         raise _spec_error(
             "engine/layout-failed",
@@ -259,21 +326,40 @@ def _point(raw: dict[str, float]) -> Point:
     return round(raw["x"]), round(raw["y"])
 
 
-def _attach_to_icons(
-    points: list[Point], source: Box, target: Box, direction: str
-) -> list[Point]:
-    """Carry a route from the node box's edge to the visible icon."""
-    end_x, end_y = points[-1]
-    if direction == "TB":
-        return [*points[:-1], (end_x, end_y - ARROW_HEAD_LENGTH)]
-    start = (source.x2, points[0][1])
-    return [start, *points, (target.x - ARROW_HEAD_LENGTH, end_y)]
+def _outline_point(node: Node, box: Box, side: str, axis: float, gap: float) -> Point:
+    """Return the point `gap` outside a node's outline on one side."""
+    inset = side_inset(node, box, side, axis) - gap
+    if side == "NORTH":
+        return axis, box.y + inset
+    if side == "SOUTH":
+        return axis, box.y2 - inset
+    if side == "WEST":
+        return box.x + inset, axis
+    return box.x2 - inset, axis
 
 
 def compute_layout(spec: Spec) -> Layout:
     """Place every node, zone, route, and edge label for one spec."""
     require_populated_zones(spec)
-    graph = _run_elk(build_graph(spec))
+    sides = _sides_ahead(spec)
+    layout = _place(spec, sides)
+    corner_sides = _sides_from_corners(spec, sides, layout)
+    if corner_sides == sides:
+        return layout
+    from_corners = _place(spec, corner_sides)
+    return min(from_corners, layout, key=_route_flaws)
+
+
+def _route_flaws(layout: Layout) -> tuple[int, int]:
+    """Rank a layout by its crossings, then by its steps too short to read."""
+    routed = layout.routed_edges
+    return count_crossings(routed), len(check_route_rhythm(routed))
+
+
+def _place(spec: Spec, sides: dict[LineEnd, str]) -> Layout:
+    """Run the layout engine once and turn its answer into final geometry."""
+    sizes = _node_sizes(spec, sides)
+    graph = _run_elk(build_graph(spec, sizes, sides))
 
     nodes = {node.id: node for node in spec.nodes}
     node_boxes: dict[str, Box] = {}
@@ -287,58 +373,68 @@ def compute_layout(spec: Spec) -> Layout:
             continue
         x, y = _point(item)
         if kind == "node":
-            height = node_height(nodes[authored_id])
-            node_boxes[authored_id] = Box(x, y, NODE_W, height)
+            node_boxes[authored_id] = Box(x, y, *sizes[authored_id])
         else:
             width, height = round(item["width"]), round(item["height"])
             zone_boxes[authored_id] = Box(x, y, width, height)
 
+    ends_at: dict[tuple[str, str], list[LineEnd]] = {}
+    for (index, leaving), side in sides.items():
+        edge = spec.edges[index]
+        node_id = edge.src if leaving else edge.dst
+        ends_at.setdefault((node_id, side), []).append((index, leaving))
+
+    axes: dict[LineEnd, float] = {}
+
+    def attach(index: int, points: Sequence[Point]) -> list[Point]:
+        """Carry both ends of a route to the outlines of its nodes."""
+        ends = []
+        for leaving, point in ((True, points[0]), (False, points[-1])):
+            side = sides[index, leaving]
+            axis = point[0] if side in ("NORTH", "SOUTH") else point[1]
+            axes[index, leaving] = axis
+            edge = spec.edges[index]
+            node_id = edge.src if leaving else edge.dst
+            gap = 0 if leaving else ARROW_HEAD_LENGTH
+            ends.append(
+                _outline_point(nodes[node_id], node_boxes[node_id], side, axis, gap)
+            )
+        return [ends[0], *points[1:-1], ends[1]]
+
+    def port_side(index: int, leaving: bool) -> PortSide:
+        edge, side = spec.edges[index], sides[index, leaving]
+        node_id = edge.src if leaving else edge.dst
+        low, high = side_range(nodes[node_id], node_boxes[node_id], side)
+        taken = tuple(
+            axes[end] for end in ends_at[node_id, side] if end != (index, leaving)
+        )
+        return PortSide(low, high, taken)
+
     routes: list[list[Point]] = []
-    for index, edge in enumerate(spec.edges):
-        raw = raw_edges[index]
-        section = raw["sections"][0]
+    for index in range(len(spec.edges)):
+        section = raw_edges[index]["sections"][0]
         points = [
             _point(section["startPoint"]),
             *(_point(bend) for bend in section.get("bendPoints", [])),
             _point(section["endPoint"]),
         ]
-        routes.append(
-            _attach_to_icons(
-                points,
-                icon_box(node_boxes[edge.src]),
-                icon_box(node_boxes[edge.dst]),
-                spec.direction,
+        routes.append(attach(index, points))
+
+    # A step can depend on a neighbour that is straightened later: go twice.
+    for _ in range(2):
+        for index in range(len(routes)):
+            straight = straighten_route(
+                routes[index],
+                port_side(index, True),
+                port_side(index, False),
+                [*routes[:index], *routes[index + 1 :]],
             )
-        )
-
-    axis = 0 if spec.direction == "TB" else 1
-    starts = [route[0][axis] for route in routes]
-    ends = [route[-1][axis] for route in routes]
-
-    def port_side(node_id: str, index: int, outgoing: bool) -> PortSide:
-        icon = icon_box(node_boxes[node_id])
-        low = icon.x if axis == 0 else icon.y
-        axes = starts if outgoing else ends
-        return PortSide(
-            low + PORT_GUTTER,
-            low + ICON - PORT_GUTTER,
-            tuple(
-                axes[other]
-                for other, edge in enumerate(spec.edges)
-                if other != index and (edge.src if outgoing else edge.dst) == node_id
-            ),
-        )
+            # A moved line meets a slanted or round outline at another depth.
+            routes[index] = attach(index, straight)
 
     routed_edges = []
     for index, edge in enumerate(spec.edges):
-        route = straighten_route(
-            routes[index],
-            port_side(edge.src, index, outgoing=True),
-            port_side(edge.dst, index, outgoing=False),
-            [*routes[:index], *routes[index + 1 :]],
-        )
-        routes[index] = list(route)
-        starts[index], ends[index] = route[0][axis], route[-1][axis]
+        route = tuple(routes[index])
         label_pos = route[0]
         if edge_text_size(edge) is not None:
             x, y = _point(raw_edges[index]["labels"][0])
