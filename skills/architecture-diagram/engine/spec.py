@@ -378,7 +378,7 @@ def _parse_fields(raw: dict[str, Any]) -> tuple[Field, ...]:
             not isinstance(member, dict)
             or not _text_or(member, "name", "").strip()
             or any(
-                not isinstance(member.get(name) or "", str)
+                member.get(name) is not None and not isinstance(member[name], str)
                 for name in ("name", "type", "references")
             )
         ):
@@ -391,8 +391,11 @@ def _parse_fields(raw: dict[str, Any]) -> tuple[Field, ...]:
                 member,
                 f"drop {', '.join(unknown)}; a field has {', '.join(_FIELD_PROPERTIES)}",
             )
-        keys = member.get("key") or []
-        keys = [keys] if isinstance(keys, str) else keys
+        keys = member.get("key")
+        if keys is None:
+            keys = []
+        elif isinstance(keys, str):
+            keys = [keys]
         if not isinstance(keys, list) or any(key not in _KEYS for key in keys):
             raise _member_error(
                 raw["id"],

@@ -468,9 +468,18 @@ class TestRelationLogic:
             "spec/invalid-count",
         ),
         ("type: erd\nnodes: [{id: a, fields: 0}]\n", "spec/invalid-member"),
-        (
-            "type: erd\nnodes: [{id: a, fields: [{name: [id]}]}]\n",
-            "spec/invalid-member",
+        *(
+            (
+                f"type: erd\nnodes: [{{id: a, fields: [{{{field}}}]}}]\n",
+                "spec/invalid-member",
+            )
+            for field in (
+                "name: [id]",
+                "name: []",
+                "name: id, type: []",
+                "name: id, references: {}",
+                "name: id, key: 0",
+            )
         ),
         (
             f"type: class\nnodes: [{{id: a}}]\nedges: [{{from: a, to: a, to_count: '1..{'9' * 5000}'}}]\n",
