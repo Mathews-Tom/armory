@@ -160,7 +160,7 @@ A `block` takes the place of a message and frames the messages inside it:
 
 Blocks can be nested, up to six inside one another. A block needs at least one message in every section, so write a branch where nothing happens as `opt`.
 
-Blocking checks: every `reply` answers an open `call` in the opposite direction, every section of an `alt`, `opt` or `loop` has a condition, and no two sections of an `alt` share one. Each section of an `alt` can answer a call made before the block, and a call that a `loop` leaves open can be answered more than once.
+Blocking checks: every `reply` answers an open `call` in the opposite direction, every section of an `alt`, `opt` or `loop` has a condition, and no two sections of an `alt` share one. Each section of an `alt` can answer a call made before the block. A `reply` after the block can answer it too, for when no branch applied. A call that a `loop` leaves open can be answered more than once.
 
 ### Deployment ownership profile
 

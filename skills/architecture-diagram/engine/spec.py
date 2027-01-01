@@ -840,7 +840,7 @@ def load_spec(text: str) -> Spec:
             )
         )
     for node in nodes:
-        if node.zone is not None and str(node.zone) not in zone_ids:
+        if node.zone is not None and not (_is_id(node.zone) and node.zone in zone_ids):
             raise _spec_error(
                 "spec/unknown-zone",
                 f"node {node.id!r} references unknown zone {node.zone!r}",
@@ -853,7 +853,9 @@ def load_spec(text: str) -> Spec:
                 ),
             )
     for zone in zones:
-        if zone.parent is not None and str(zone.parent) not in zone_ids:
+        if zone.parent is not None and not (
+            _is_id(zone.parent) and zone.parent in zone_ids
+        ):
             raise _spec_error(
                 "spec/unknown-zone-parent",
                 f"zone {zone.id!r} references unknown parent {zone.parent!r}",

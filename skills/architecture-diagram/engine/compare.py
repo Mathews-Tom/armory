@@ -70,19 +70,17 @@ def _canonical_nodes(spec: Spec) -> dict[str, dict[str, object]]:
 
 def _block_paths(steps: tuple[Step, ...], outer: str = "") -> Iterator[str]:
     """Name the blocks around each message of a sequence, outermost first."""
-    seen: Counter[tuple[str, ...]] = Counter()
+    seen: Counter[str] = Counter()
     for step in steps:
         if not isinstance(step, Block):
             yield outer
             continue
-        names = tuple(
-            f"{step.kind} [{section.label or f'section {number}'}]"
-            for number, section in enumerate(step.sections, start=1)
-        )
-        seen[names] += 1
-        again = f" #{seen[names]}" if seen[names] > 1 else ""
-        for name, section in zip(names, step.sections, strict=True):
-            path = f"{outer} > {name}{again}" if outer else name + again
+        for number, section in enumerate(step.sections, start=1):
+            name = f"{step.kind} [{section.label or f'section {number}'}]"
+            seen[name] += 1
+            if seen[name] > 1:
+                name += f" #{seen[name]}"
+            path = f"{outer} > {name}" if outer else name
             yield from _block_paths(section.steps, path)
 
 

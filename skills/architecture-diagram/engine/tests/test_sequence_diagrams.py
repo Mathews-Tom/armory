@@ -208,6 +208,22 @@ class TestActivation:
         assert from_left.points[1][0] + 10 == outer.x
         assert from_right.points[1][0] - 10 == inner.x2
 
+    def test_tall_stacks_of_bars_stay_clear_of_their_surroundings(self) -> None:
+        calls = 25 * "  - {from: a, to: b}\n  - {from: a, to: c}\n"
+        replies = 25 * "  - {from: c, to: a, type: reply}\n"
+        replies += 25 * "  - {from: b, to: a, type: reply}\n"
+        result = _render(_sequence(calls + replies))
+        parts = _parts(result)
+
+        assert result.ok
+        rightmost = {
+            node: max(bar.x2 for name, bar in parts.bars if name == node)
+            for node in "bc"
+        }
+        assert rightmost["b"] < parts.lifelines["c"].x - 5
+        width = float(ElementTree.fromstring(result.svg).get("width") or 0)
+        assert rightmost["c"] < width
+
 
 class TestReplies:
     @pytest.mark.parametrize(
@@ -302,6 +318,11 @@ class TestChecks:
                 "spec/invalid-block",
             ),
             (_sequence("  - a to b\n"), "spec/invalid-edge"),
+            (
+                """type: sequence\nzones: [{id: "b'x'"}]
+nodes: [{id: a, zone: "b'x'"}, {id: b, zone: !!binary eA==}]""",
+                "spec/unknown-zone",
+            ),
             (_sequence("  - {from: [a], to: b}\n"), "spec/unknown-edge-node"),
             (_sequence('  - {from: a, to: b, label: "\\a"}\n'), "spec/invalid-yaml"),
             ("type: sequence\nnodes: [{id: }, {id: b}]\n", "spec/node-missing-id"),
@@ -439,10 +460,19 @@ class TestCompare:
 
         assert len(self._changes(base, head)) == 2
 
-    def test_message_moved_between_unlabelled_branches_is_changed(self) -> None:
+    @pytest.mark.parametrize(
+        ("label", "names"),
+        [
+            ("", ("par [section 2]", "par [section 1]")),
+            ("worker", ("par [worker] #2", "par [worker]")),
+        ],
+    )
+    def test_message_moved_between_look_alike_branches_is_changed(
+        self, label: str, names: tuple[str, str]
+    ) -> None:
         def parallel(*branches: str) -> str:
             sections = "".join(
-                "      - edges:\n"
+                f"      - label: {label}\n        edges:\n"
                 + "".join(f"          - {{id: {m}, from: a, to: b}}\n" for m in branch)
                 for branch in branches
             )
@@ -452,7 +482,7 @@ class TestCompare:
 
         assert changes["y"] == (
             ["changed"],
-            [{"path": "/block", "base": "par [section 2]", "head": "par [section 1]"}],
+            [{"path": "/block", "base": names[0], "head": names[1]}],
         )
 
     def test_added_message_does_not_reorder_the_rest(self) -> None:

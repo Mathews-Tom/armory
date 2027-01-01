@@ -535,6 +535,7 @@ def emit_svg(
     ]
     if sequence is not None:
         all_extents += sequence.lifelines.values()
+        all_extents += (bar for _, bar in sequence.bars)
         all_extents += (frame.box for frame in sequence.frames)
     right_edges = [box.x2 for box in all_extents]
     right_edges.append(MARGIN + text_width(spec.title, TITLE_FONT_SIZE))

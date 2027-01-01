@@ -104,8 +104,9 @@ def match_replies(spec: Spec) -> tuple[list[Activation], list[int]]:
     """Pair each reply with the latest call it can answer.
 
     Returns the time another participant spent on each call, and the stray replies.
-    Sections of an `alt` each continue from the calls open before the block. A call
-    that a loop leaves open was made several times, so it takes several replies.
+    Sections of an `alt` each continue from the calls open before the block, which
+    stay open after it because no branch may apply. A call that a loop leaves open
+    was made several times, so it takes several replies.
     """
     repeated: set[int] = set()
     last_reply: dict[int, int] = {}
@@ -193,6 +194,8 @@ class _Sequence:
             + ZONE_PAD * len(set(self.paths[index]) ^ set(self.paths[index + 1]))
             for index in range(len(self.nodes) - 1)
         ]
+        for index in range(len(self.gaps)):
+            self._require_gap(index, self._text_room(index, 0))
         self._fit_zone_titles_to_gaps()
         self.first_left = self.half_widths[0] + ZONE_PAD * len(self.paths[0])
         self.label_gaps: dict[int, int] = {}
