@@ -275,6 +275,11 @@ cases:
     rubric:
       - "recommends the pr-review skill as primary"
       - "does not recommend plan-review, which audits plans before code exists"
+    assertions:
+      # The first of these three skills named in the answer is the recommendation.
+      - type: matches_regex
+        target: '\A(?:(?!plan-review|pre-landing-review)[\s\S])*?pr-review'
+        weight: 1.0
     trigger_expected: true
 
   - id: route_plan_stress_test
@@ -282,6 +287,10 @@ cases:
     fixtures: []
     rubric:
       - "recommends the plan-review skill as primary"
+    assertions:
+      - type: matches_regex
+        target: '\A(?:(?!devils-advocate|pr-review)[\s\S])*?plan-review'
+        weight: 1.0
     trigger_expected: true
 
   - id: route_whiteboard_diagram

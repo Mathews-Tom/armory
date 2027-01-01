@@ -126,7 +126,7 @@ Shipping routes keep the authority the user asked for. `ship-workflow` is the si
 | Generate changelog | `changelog-composer` skill | — |
 | Generate API documentation | `api-docs-generator` skill | — |
 | Engineering retrospective | `engineering-retro` skill | — |
-| Review changes before creating a PR | `pr-review` skill | `pre-landing-review` |
+| Review changes before creating a PR | `pr-review` skill; it reads only unstaged changes by default, so for staged or committed work ask it to review everything since the branch left the default branch | `pre-landing-review` |
 
 ## Research — "I need to investigate"
 
