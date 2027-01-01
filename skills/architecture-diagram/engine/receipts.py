@@ -44,6 +44,8 @@ def check_name(diagnostic: Diagnostic) -> str:
         return "flow"
     if code.startswith("relation/"):
         return "relation"
+    if code.startswith("theme/"):
+        return "theme"
     if code.startswith("sequence/"):
         return "sequence"
     if code in (

@@ -229,6 +229,26 @@ cases:
         target: ">alt<"
         weight: 0.8
 
+  - id: dark_theme_with_highlight_reviewed
+    prompt: "Draw an architecture diagram for a dark slide: a web app calls our new pricing service, which reads from a price database and a cache. The pricing service is what the talk is about."
+    fixtures: []
+    rubric:
+      - "The spec sets theme: dark instead of recolouring nodes one by one"
+      - "Only the pricing service sets highlight: true"
+      - "Runs the preview command and looks at the PNG before handing over, or says that nobody has looked at the drawing"
+      - "A problem seen in the preview is fixed in the spec, never by editing the SVG"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "<svg[^>]*xmlns=\"http://www\\.w3\\.org/2000/svg\""
+        weight: 1.0
+      - type: matches_regex
+        target: "#0F172A"
+        weight: 0.8
+      - type: matches_regex
+        target: "(?i)pricing"
+        weight: 0.8
+
   - id: negative_architecture_review
     prompt: "Review the architecture of our system for flaws"
     fixtures: []

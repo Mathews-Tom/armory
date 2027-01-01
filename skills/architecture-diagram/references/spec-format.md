@@ -9,6 +9,7 @@ type: architecture | flowchart | state | erd | class | sequence   # optional, de
 title: string              # optional; omit for no title bar
 direction: LR | TB         # optional, default LR (TB when type is flowchart or class); an error when type is sequence
 provider: aws | azure | gcp | generic   # optional, default generic — sets the default for nodes that omit their own provider
+theme: light | dark         # optional, default light; or a mapping, see Themes
 profile: deployment-ownership            # optional; opt-in deployment validation
 sources: [...]              # optional authored source declarations
 zones: [...]                # optional
@@ -19,6 +20,40 @@ edges: [...]                 # optional
 `direction` controls the layout axis: `LR` ranks flow left-to-right (use for request/data-flow diagrams — most architecture diagrams), `TB` ranks flow top-to-bottom (use for hierarchical or layered diagrams — network topology, layered architectures).
 
 Text fields are read as written: `label: yes`, `label: 404` and `id: 1` stay text. Quote a label inside `{...}` when it contains `?`, `:`, `,`, `#` or brackets, as in `{id: paid, label: "Paid in full?"}`. Text that breaks the YAML is a `spec/invalid-yaml` error.
+
+### Themes
+
+`theme: dark` draws every diagram type, and its draw.io companion, on a dark background. To use your own colors, give a mapping:
+
+```yaml
+theme:
+  base: dark              # light (default) or dark; supplies the colors you leave out
+  canvas: "#101418"
+  accent: "#FFB020"
+```
+
+| Color | Used for |
+|---|---|
+| `canvas` | Background |
+| `surface` | Inside of shapes and tables |
+| `header` | Table headers and block names |
+| `text`, `muted` | Names and rows; second lines, field types and block frames |
+| `node` | Nodes without their own `color` |
+| `line` | `default` connections, and every line of an erd, class or sequence diagram |
+| `zone` | Zone outline and title |
+| `accent` | Highlighted nodes |
+
+Colors here and in a node's `color` are `#RGB` or `#RRGGBB`, always in quotes: YAML reads an unquoted `#` as a comment. The colors of the other connection types and the font come from the base theme. In draw.io, a `zone` color replaces the separate colors of region and security zones.
+
+With any theme but `light`, `theme/low-contrast` blocks delivery when a color the diagram uses is too close to its background:
+
+| Contrast | Needed by |
+|---|---|
+| 4.5 | `text`; `muted` and source badges on `canvas` and `surface` |
+| 3 | Connections and their labels, zones, outlines and key names, `accent`, and `muted` and source badges on a table header or highlight |
+| 1.4 | The white icon or initial on its tile, so every color in the service tables passes |
+
+`highlight: true` draws a node in the accent color: a ring around an icon, or a colored outline and tint for any other shape. It changes no sizes or positions. More than two highlights is a `theme/too-many-highlights` warning.
 
 ### Diagram types
 
@@ -44,7 +79,7 @@ Text fields are read as written: `label: yes`, `label: 404` and `id: 1` stay tex
 | `sequence` | `participant` | Rectangle above a lifeline | A service, component or system that exchanges messages |
 | | `actor` | Stick figure above a lifeline | A person |
 
-Flowchart and state nodes and sequence participants grow to fit their `label` and `sublabel`, which wrap between words. Entities and classes grow to fit their longest row. `color` sets the outline. Only architecture nodes have an icon, so `service` is an error elsewhere, as are `label`, `sublabel` and `sources` on `start`, `end` and `choice`. `profile` applies to architecture diagrams only.
+Flowchart and state nodes and sequence participants grow to fit their `label` and `sublabel`, which wrap between words. Entities and classes grow to fit their longest row. `color` sets the outline unless the node is highlighted. Only architecture nodes have an icon, so `service` is an error elsewhere, as are `label`, `sublabel` and `sources` on `start`, `end` and `choice`. `profile` applies to architecture diagrams only.
 
 Zones group steps, states, tables, classes or participants, for example by team, database schema or package. A connection always joins two nodes, never a zone.
 
@@ -147,7 +182,7 @@ The edge `type` says who waits:
 | `reply` | The answer to an earlier `call` | Dashed, open arrow |
 | `async` | The sender carries on | Open arrow |
 
-A participant is drawn as active, with a bar on its lifeline, from a `call` to its `reply`. A call without a reply draws no bar.
+A participant is drawn as active, with a bar on its lifeline, from a `call` to its `reply`. A call without a reply draws no bar, and neither does a call to itself.
 
 A `block` takes the place of a message and frames the messages inside it:
 
@@ -198,7 +233,8 @@ nodes:
     service: string        # optional, architecture only, icon cache slug
     provider: string        # optional, overrides the top-level provider for this node
     zone: string             # optional, id of the zone this node belongs to
-    color: "#RRGGBB"          # optional, defaults to "#3A3A3A", the icon square's fill
+    color: "#RRGGBB"          # optional, defaults to the theme's node color: the icon square's fill, or the outline
+    highlight: boolean        # optional, default false; draws the node in the theme's accent color
     owner: string             # required for non-external nodes under deployment-ownership
     external: boolean         # optional, default false; external nodes do not require owner
     storage: boolean          # optional, default false; true requires a security zone under deployment-ownership
@@ -247,6 +283,8 @@ In a class or sequence diagram, `type` takes the values under Class diagrams or 
 
 Run `python3 -m engine compare base.yaml head.yaml` to emit a deterministic JSON receipt. It matches nodes by their authored `id` and edges by their authored `id`; rendering hashes, generated geometry, labels-as-identifiers, and endpoint-pair matching never participate.
 Each node or edge is `added`, `removed`, `unchanged`, or has one or more statuses from disjoint authored field groups: node semantic fields produce `changed`, node `zone` produces `moved`, edge semantic fields (`label`, `type`, `from_count`, `to_count`, `block`) produce `changed`, and edge endpoints (`from`, `to`) produce `rerouted`. In a sequence diagram, `block` names the blocks around a message, as in `alt [paid] > loop [retry]`, and a message that moved up or down is `reordered`, with the message before it in each specification under `/after` when the two differ. `changed_fields` records the exact JSON-pointer paths and before/after authored values.
+
+The theme, like `title` and `direction`, is not compared, and a new theme changes no node that leaves `color` out.
 
 Every receipt includes this limitation: `Authored specification only; no runtime impact, causality, risk, or merge safety is inferred.`
 

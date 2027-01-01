@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -35,7 +36,9 @@ from .receipts import comparison_receipt, receipt as build_receipt, sha256
 from .pipeline import RenderResult, render
 from .routing import count_boxes, edge_label_box
 from .sequence import SequenceParts
+from .preview import PreviewError, write_preview
 from .spec import SpecError, load_spec
+from .theme import LIGHT
 
 
 EXIT_OK = 0
@@ -47,12 +50,16 @@ def _extra_checks(spec: Spec | None) -> tuple[str, ...]:
     """Name the checks this spec opts into through its profile or diagram type."""
     if spec is None:
         return ()
-    profile = ("profile",) if spec.profile is not None else ()
+    checks = ["profile"] if spec.profile is not None else []
     if spec.type in FLOW_TYPES:
-        return (*profile, "flow")
-    if spec.type == SEQUENCE:
-        return (*profile, "sequence")
-    return (*profile, "relation") if spec.type in RELATION_TYPES else profile
+        checks.append("flow")
+    elif spec.type == SEQUENCE:
+        checks.append("sequence")
+    elif spec.type in RELATION_TYPES:
+        checks.append("relation")
+    if spec.theme != LIGHT or any(node.highlight for node in spec.nodes):
+        checks.append("theme")
+    return tuple(checks)
 
 
 def _layout_report(spec: Spec, result: RenderResult) -> dict[str, object]:
@@ -248,6 +255,28 @@ def _compare(
         ),
         [],
     )
+
+
+def _preview(svg_path: Path, png_path: Path) -> int:
+    """Write a PNG of the drawing; its size tells how much it was scaled."""
+    # Turned into an exit, a timeout's SIGTERM still stops the converter.
+    previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(EXIT_FAILURE))
+    try:
+        width, height, scale = write_preview(svg_path, png_path)
+    except OSError as exc:
+        print(f"error: [usage/preview-path] {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    except PreviewError as exc:
+        code = "preview/no-converter" if exc.missing else "preview/failed"
+        print(f"error: [{code}] {exc}", file=sys.stderr)
+        if exc.missing:
+            fix = "install librsvg (`rsvg-convert`) or Chrome, or open the SVG directly"
+            print(f"  fix: {fix}", file=sys.stderr)
+        return EXIT_FAILURE
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    print(f"wrote {png_path} ({width}x{height}, {scale:.2g}x)")
+    return EXIT_OK
 
 
 def _icon_lookup(cache_dir: Path | None, sha: str | None) -> IconLookup:
@@ -555,8 +584,18 @@ def main(argv: list[str] | None = None) -> int:
     compare_parser.add_argument("base", type=Path, help="baseline UTF-8 YAML spec")
     compare_parser.add_argument("head", type=Path, help="changed UTF-8 YAML spec")
 
+    preview_parser = commands.add_parser(
+        "preview", help="turn a delivered SVG into a PNG to look at"
+    )
+    preview_parser.add_argument("svg", type=Path, help="SVG written by `deliver`")
+    preview_parser.add_argument(
+        "-o", "--output", type=Path, required=True, help="output .png path"
+    )
+
     args = parser.parse_args(argv)
 
+    if args.command == "preview":
+        return _preview(args.svg, args.output)
     if args.command == "compare":
         code, receipt, diagnostics = _compare(args.base, args.head)
         print(json.dumps(receipt, indent=2, sort_keys=True))

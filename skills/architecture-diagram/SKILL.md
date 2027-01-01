@@ -2,7 +2,7 @@
 name: architecture-diagram
 description: 'Generate architecture diagrams as fully editable SVG with native AWS, Azure, and GCP icons for cloud diagrams, or hand-drawn generic icons for everything else. Optionally deliver a self-contained editable draw.io mxGraph companion. Deterministic layout computes zone nesting and orthogonal routing instead of hand-placed coordinates. Triggers on: "architecture diagram", "infra diagram", "system diagram", "deployment diagram", "topology diagram", "draw architecture", "AWS diagram", "Azure diagram", "GCP diagram", "cloud infrastructure diagram", "VPC diagram", "draw my AWS setup". Use when a user wants a static architecture diagram they can still edit afterward in Figma, Illustrator, Inkscape, or draw.io. NOT for architecture reviews, use architecture-reviewer.'
 metadata:
-  version: 3.3.0
+  version: 3.4.0
   category: visualization
   tags: [architecture, diagram, svg, aws, azure, gcp, cloud, icons]
   difficulty: intermediate
@@ -69,16 +69,27 @@ Run the following commands from this skill directory (`skills/architecture-diagr
    python3 -m engine deliver spec.yaml -o diagram.svg --quality showcase --emit drawio --json
    ```
    `deliver` stages the exact spec and candidate SVG beside the target, then atomically replaces every requested output only after every check passes. `--emit drawio` also delivers `diagram.drawio`; the JSON receipt's top-level `artifacts` list records the path, SHA-256, and byte count for each committed file. With `--verify-sources`, it atomically delivers `diagram.svg`, `diagram.drawio`, and `diagram.sources.json`; the SVG and draw.io output carry local `VERIFIED SRC n` badges, while the sidecar binds verified references to the delivered SVG digest. Caught write or replacement failures restore the prior bundle; process termination between replacements is outside that rollback contract.
-7. **Review a draw.io companion before handoff:**
+7. **Look at the drawing before handoff.** Clean checks do not prove that a diagram reads well or says the right thing.
+   ```bash
+   python3 -m engine preview diagram.svg -o /tmp/diagram-preview.png
+   ```
+   Open the PNG with your image-viewing tool and check:
+   1. Every component and connection the user asked for is there, and nothing else is.
+   2. Each arrow points the right way, and each label sits beside its own line.
+   3. All text is readable, and nothing covers anything else. If the command reports a scale below `1x`, crop to a part before judging small text.
+   4. The eye lands on the point of the diagram. If it does not, highlight one or two nodes or split the diagram.
+
+   Fix problems in the spec, never in the SVG, then deliver and look again. After three rounds, hand over the best version and name what is still wrong. If you cannot view images or no converter is installed, tell the user that nobody has looked at the drawing.
+8. **Review a draw.io companion before handoff:**
    1. Open `diagram.drawio` in draw.io.
    2. Confirm that zones, nodes, edges, and edge labels select independently. In an architecture diagram, so do each node's icon and label. A flowchart or state node is one native shape: double-click it to edit its text. An entity or class is a list whose rows select and edit separately. A sequence participant is a native lifeline that carries its activation bars, and a block is a native frame.
    3. Move an edge label and save. The output preserves authored structure and initial computed placement; it does not promise round-trip SVG bytes or manual-route preservation.
-8. **Compare authored revisions when needed:**
+9. **Compare authored revisions when needed:**
    ```bash
    python3 -m engine compare base.yaml head.yaml
    ```
    `compare` emits a JSON receipt keyed only by authored node and edge ids. It reports added, removed, changed, moved, and rerouted entities with exact field paths. Its mandatory limitation is: `Authored specification only; no runtime impact, causality, risk, or merge safety is inferred.`
-9. **Output** the final `.svg` and requested `.drawio` companion to the working directory or user-specified path. Mention the icon-cache prerequisite only if this was the first render for a given provider.
+10. **Output** the final `.svg` and requested `.drawio` companion to the working directory or user-specified path. Mention the icon-cache prerequisite only if this was the first render for a given provider.
 
 ## Spec fields at a glance
 
@@ -89,6 +100,7 @@ title: string
 type: architecture | flowchart | state | erd | class | sequence   # default architecture; sets which node shapes are allowed
 direction: LR | TB        # default LR; TB for a flowchart or class diagram; not used by sequence
 provider: aws | azure | gcp | generic   # default provider for nodes that omit it
+theme: light | dark       # default light; or a mapping of a `base` and your own colours
 profile: deployment-ownership             # opt-in blocking deployment checks
 sources:
   - id: string               # unique authored reference id
@@ -113,10 +125,11 @@ nodes:
     service: string        # architecture only; icon cache slug — see services-aws.yaml / services-azure.yaml / services-gcp.yaml
     provider: string       # overrides the top-level provider for this node
     zone: string | null    # zone id this node belongs to
-    color: "#RRGGBB"       # icon fill color
+    color: "#RRGGBB"       # icon fill or outline color; always quote it
     owner: string          # required for non-external nodes under deployment-ownership
     external: boolean      # default false
     storage: boolean       # true requires a security zone under deployment-ownership
+    highlight: boolean     # default false; at most two nodes per diagram
     sources: [source-id]     # optional declared source ids
 edges:
   - id: string              # required and stable when using compare
@@ -139,6 +152,12 @@ edges:
 
 Set `profile: deployment-ownership` only when the spec is a deployment ownership record rather than a visual-only diagram. The profile fails closed: every node must resolve to exactly one `kind: region`, every non-external node needs a non-blank `owner`, every `storage: true` node must be inside `kind: security`, and a cross-security-zone edge needs a non-blank label naming its mechanism. It never infers those facts from labels, icons, service slugs, or layout. Omit `profile` to preserve existing behavior.
 
+## Keep the drawing focused
+
+- **Highlight the point, not the parts.** Set `highlight: true` on the one or two nodes the diagram is about, such as the changed service or the bottleneck. Leave it out when nothing stands out.
+- **Split past about nine nodes.** One overview plus a diagram per area reads better than one dense drawing. Keep a larger diagram when the user asks for everything in one place.
+- **Use `theme: dark`** for dark slides and pages, or set your own colours under `theme`. Do not recolour nodes one by one to build a theme.
+
 ## Connection type semantics
 
 | type | color | style | use for |
@@ -156,7 +175,7 @@ A legend renders automatically whenever more than one connection type is used in
 - **Kubernetes and on-premises providers** have no dedicated icon set yet — model them with `provider: generic` (server, container, database, queue, and 31 other hand-drawn glyphs in `references/icons-generic.md`, 35 total) until a future milestone adds native K8s/on-prem icon coverage.
 - **GCP and Azure icon coverage is narrower than AWS's** (297 and ~700 icons vs. 1037). `references/services-aws.yaml`, `references/services-azure.yaml`, and `references/services-gcp.yaml` each document that provider's specific gaps (e.g. GCP has no dedicated Vertex AI or Artifact Registry icon; Azure has no dedicated Pipelines/Boards/Artifacts icon) rather than silently substituting a misleading icon.
 - **Interactive elements** (click-through, animation, mode toggles) are out of scope — this skill produces one static SVG. Use `static-web-artifacts-builder` for that.
-- **PNG/PDF export** isn't built in. Pipe the SVG through a converter afterward if a raster format is needed: `rsvg-convert diagram.svg -o diagram.png` or `cairosvg diagram.svg -o diagram.pdf`.
+- **PNG/PDF export** for delivery isn't built in; `preview` makes a PNG to look at, limited to 2000px. Pipe the SVG through a converter afterward if a raster format is needed: `rsvg-convert diagram.svg -o diagram.png` or `cairosvg diagram.svg -o diagram.pdf`.
 
 ## Common patterns
 
@@ -381,7 +400,7 @@ Every finding is a coded diagnostic carrying `code`, `severity`, `message`, `sub
 |---|---|---|
 | 0 | `validate` completed with no error findings, or `deliver` atomically committed a validated SVG bundle | Hand off the receipt and requested artifacts; any warnings are deliberate, explainable tradeoffs |
 | 1 | A blocking finding or operational delivery failure | Apply a diagnostic's `supported_fixes`, or correct the output path or filesystem permissions |
-| 2 | Usage error — missing subcommand, unreadable spec path, unknown flag or profile value | Correct the command |
+| 2 | Usage error — missing subcommand, unreadable spec path, unknown flag or profile value, or a `preview` path that cannot be read or written | Correct the command |
 
 `--json` prints the receipt and nothing else on stdout. It contains `input` and primary-SVG `artifact` SHA-256/byte records, `output.written`, `validation.checks_passed`/`checks_total`, quality, composition status, severity counts, and diagnostics. When `--emit drawio` is present, `artifacts` lists every committed output with its path, SHA-256, and byte count. `--quality showcase` raises `composition/*` route-geometry findings to errors; the default `standard` keeps them as warnings.
 
@@ -393,6 +412,10 @@ Every finding is a coded diagnostic carrying `code`, `severity`, `message`, `sub
 | `relation/missing-count`, `relation/count-contradicts-key` | An erd relationship lacks a count, or allows many where a foreign key points at one (blocking) | Set `from_count` and `to_count`; model many-to-many through an entity that holds both keys |
 | `relation/unknown-reference`, `relation/unlinked-reference` | A field's `references` names no existing field, or no relationship connects the two entities (blocking) | Correct the reference or add the relationship |
 | `relation/wrong-parent-line`, `relation/count-on-parent`, `relation/inheritance-loop` | A class uses inheritance where realization belongs or the reverse, puts a count on either, or inherits from itself (blocking) | Follow the diagnostic's fix |
+| `theme/low-contrast` | A `dark` or custom theme, or a node color on it, is too close to its background to read (blocking) | Move that color away from the background, or use a built-in theme |
+| `theme/too-many-highlights` | More than two nodes are highlighted (warning) | Keep `highlight` on the nodes the diagram is about |
+| `preview/no-converter`, `preview/failed` | No program here can turn the SVG into a PNG, or it failed | Install librsvg (`rsvg-convert`) or Chrome, or open the SVG directly |
+| `usage/preview-path` | `preview` cannot read the SVG or write the PNG, or both are the same file | Correct the path |
 | `sequence/reply-without-call` | A `reply` has no open `call` from the participant it goes to (blocking) | Add the call, or send the message as `call` or `async` |
 | `sequence/unlabelled-section`, `sequence/duplicate-section` | A section of an `alt`, `opt` or `loop` has no condition, or two sections of an `alt` share one (blocking) | Set each section's `label` to its own condition |
 | `flow/into-start`, `flow/out-of-end` | A connection enters a `start` or leaves an `end` (blocking) | Connect the neighbouring state instead |
@@ -428,7 +451,7 @@ Report the SVG path, requested draw.io companion path, and any warning-severity 
 
 | File | Purpose |
 |---|---|
-| `engine/__main__.py` | `python3 -m engine` entry point for validate, deliver, and compare. |
+| `engine/__main__.py` | `python3 -m engine` entry point for validate, deliver, preview, and compare. |
 | `engine/pipeline.py` | Deterministic spec → SVG composition and render result. |
 | `engine/commands.py` | Validation, delivery, comparison receipts, staging, and CLI dispatch. |
 | `engine/elk.py`, `engine/elk_runner.js` | Spec → ELK graph → node, zone, and route geometry, through Node.js. |
@@ -436,6 +459,8 @@ Report the SVG path, requested draw.io companion path, and any warning-severity 
 | `engine/shapes.py` | Node sizes and outlines: how large each shape is and where a line meets it. |
 | `engine/connectors.py` | Line endings: arrows, diamonds, triangles and crow's feet. |
 | `engine/flow_checks.py`, `engine/relation_checks.py`, `engine/sequence_checks.py` | Logic checks for flowcharts and state diagrams, for erd and class diagrams, and for sequence diagrams. |
+| `engine/theme.py`, `engine/theme_checks.py` | Every color the SVG and draw.io output use, and the contrast check. |
+| `engine/preview.py` | SVG → PNG through `rsvg-convert` or a Chrome-based browser, for the look step. |
 | `engine/fetch_layout.py` | Layout-engine installer; invoke with `python3 -m engine.fetch_layout`. |
 | `engine/fetch_icons.py` | Local icon-cache builder; invoke with `python3 -m engine.fetch_icons`. |
 | `engine/stencil2svg.py` | AWS/GCP stencil-to-SVG converter — internal. |
