@@ -4,10 +4,10 @@ type: preset
 description:
   "DEPRECATED: Superseded by the media-producer agent, which orchestrates
   the same skills (concept-to-image, animate, remotion-video, html-presentation,
-  static-web-artifacts-builder, architecture-diagram) with intelligent format routing
+  static-web-artifacts-builder, diagram) with intelligent format routing
   based on content type. Use media-producer agent instead."
 metadata:
-  version: 1.1.2
+  version: 1.1.3
   status: deprecated
   category: visualization
   tags: [media, video, visualization, design]
@@ -21,7 +21,7 @@ preset:
       - { name: remotion-video }
       - { name: html-presentation }
       - { name: static-web-artifacts-builder }
-      - { name: architecture-diagram }
+      - { name: diagram }
   compatibility:
     platforms: [darwin, linux]
 ---
@@ -42,7 +42,7 @@ A concept-to-deliverable pipeline for generating images, videos, presentations, 
 | remotion-video               | Build branded, programmatic video content    | MP4           |
 | html-presentation            | Author slide decks from structured content   | HTML          |
 | static-web-artifacts-builder | Create interactive data visuals and widgets  | HTML          |
-| architecture-diagram         | Render system topology and architecture maps | SVG, PNG      |
+| diagram                      | Render architecture, flow, sequence and data model diagrams | SVG, draw.io  |
 
 ## Workflow
 
@@ -50,7 +50,7 @@ A concept-to-deliverable pipeline for generating images, videos, presentations, 
 2. **Concept → Animation** — Provide a narrative or sequence. `animate` produces an MP4 or GIF animation via Manim. For a video authored as HTML and CSS and rendered with Hyperframes, use the standalone `html-video` skill instead. For branded or React-based video, use `remotion-video` instead.
 3. **Concept → Presentation** — Supply an outline or topic. `html-presentation` generates a full slide deck with transitions and speaker notes.
 4. **Concept → Interactive HTML** — Describe a data visualization or interactive widget. `static-web-artifacts-builder` outputs a self-contained HTML artifact.
-5. **Concept → Diagram** — Specify system components and relationships. `architecture-diagram` renders topology diagrams for documentation or review.
+5. **Concept → Diagram** — Specify system components and relationships. The `diagram` skill renders them for documentation or review.
 
 ## Choosing the Right Skill
 
@@ -62,7 +62,7 @@ A concept-to-deliverable pipeline for generating images, videos, presentations, 
 | A branded marketing or product video        | remotion-video               |
 | A conference talk or lecture deck           | html-presentation            |
 | An interactive chart, dashboard, or widget  | static-web-artifacts-builder |
-| A system architecture or infrastructure map | architecture-diagram         |
+| A system, process or data model diagram    | diagram                      |
 
 An explicit engine request outranks content type: Hyperframes means `html-video`, Manim means `animate`, React or Remotion means `remotion-video`. An ordinary web page with no video output is not an `html-video` request. Each skill works on its own; none depends on another being installed.
 

@@ -24,6 +24,7 @@
 - Cross-references to sibling packages that exist only in the Agents365-ai family (`drawio-skill`, `mermaid-skill`, `excalidraw-skill`, `plantuml-skill`) were removed. Armory's `CONTRIBUTING.md` prohibits references to files/packages that only exist elsewhere. Where upstream pointed to one of those skills as the fix for a limitation, the limitation is now stated as a plain constraint with no package pointer.
 - 630-line single-file `SKILL.md` split into a ~150-line core `SKILL.md` plus four `references/` files, matching the structure armory already uses for `architecture-diagram` (which splits icons/layout/connections into `references/`).
 - Single real armory cross-reference added: `metadata.complements: [architecture-diagram]`, since both skills solve adjacent "generate a diagram" requests with different aesthetics.
+- In 2.0.0, `architecture-diagram` became `diagram` and took over every diagram request that does not ask for a hand-drawn style; the triggers above were narrowed to match.
 
 ## What was skipped
 

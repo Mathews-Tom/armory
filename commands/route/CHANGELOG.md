@@ -1,5 +1,9 @@
 # Changelog — Route
 
+## 1.5.0
+
+- `architecture-diagram` is now `diagram` (4.0.0, no alias) and also takes flowchart, state, sequence, ER, class and data flow diagrams. Hand-drawn and whiteboard diagrams route to `tldraw`.
+
 ## 1.4.0
 
 - Route live local-web footage to `walkthrough-video`, project teasers to `launch-video`, and explicitly authored compositions to their named engines.

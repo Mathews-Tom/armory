@@ -260,3 +260,18 @@ cases:
       - "recommends module-deepening rather than architecture-reviewer or code-refiner"
       - "does not present routing as authority to refactor the code"
     trigger_expected: true
+
+  - id: route_polished_diagram
+    prompt: "/route I need a clean sequence diagram of our login for the docs"
+    fixtures: []
+    rubric:
+      - "recommends the diagram skill as primary"
+      - "does not recommend tldraw, which is for hand-drawn and whiteboard style"
+    trigger_expected: true
+
+  - id: route_whiteboard_diagram
+    prompt: "/route I want a hand-drawn whiteboard flowchart for a workshop"
+    fixtures: []
+    rubric:
+      - "recommends the tldraw skill as primary"
+    trigger_expected: true

@@ -1,4 +1,4 @@
-"""Deterministic geometry diagnostics for routed architecture diagrams."""
+"""Deterministic geometry diagnostics for routed diagrams."""
 
 from __future__ import annotations
 

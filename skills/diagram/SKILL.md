@@ -1,36 +1,50 @@
 ---
-name: architecture-diagram
-description: 'Generate architecture diagrams as fully editable SVG with native AWS, Azure, and GCP icons for cloud diagrams, or hand-drawn generic icons for everything else. Optionally deliver a self-contained editable draw.io mxGraph companion. Deterministic layout computes zone nesting and orthogonal routing instead of hand-placed coordinates. Triggers on: "architecture diagram", "infra diagram", "system diagram", "deployment diagram", "topology diagram", "draw architecture", "AWS diagram", "Azure diagram", "GCP diagram", "cloud infrastructure diagram", "VPC diagram", "draw my AWS setup". Use when a user wants a static architecture diagram they can still edit afterward in Figma, Illustrator, Inkscape, or draw.io. NOT for architecture reviews, use architecture-reviewer.'
+name: diagram
+description: 'Draw polished diagrams as fully editable SVG, with an optional draw.io file: architecture with official AWS, Azure and GCP icons, flowcharts, state, sequence, entity-relationship and UML class diagrams. A layout engine places everything, and checks catch overlaps and broken logic. Triggers on: "draw a diagram", "architecture diagram", "system diagram", "infra diagram", "deployment diagram", "AWS diagram", "Azure diagram", "GCP diagram", "flowchart", "state diagram", "sequence diagram", "ERD", "database schema diagram", "class diagram", "UML diagram", "data flow diagram", "dependency diagram", "org chart". Use when a user wants a clean static diagram to edit later in Figma, Illustrator, Inkscape or draw.io. NOT for hand-drawn or whiteboard sketches, use tldraw. NOT for interactive diagrams, use static-web-artifacts-builder. NOT for data charts, use chart-clarity. NOT for architecture reviews, use architecture-reviewer.'
 metadata:
-  version: 3.4.0
+  version: 4.0.0
   category: visualization
-  tags: [architecture, diagram, svg, aws, azure, gcp, cloud, icons]
+  tags: [diagram, architecture, flowchart, sequence-diagram, erd, uml, svg, drawio, aws, azure, gcp]
   difficulty: intermediate
   phase: build
 ---
 
-# Architecture Diagram Generator
+# Diagram Generator
 
-Produces standalone, fully editable `.svg` files: real inlined vector icons (AWS/Azure/GCP official architecture icons, or a hand-drawn generic set for everything else), deterministic zone-aware layout, orthogonal connection routing, and real `<text>` labels. `deliver --emit drawio` additionally produces a self-contained editable `.drawio` mxGraph companion. SVG output uses zero raster images and zero `<use>` clones; draw.io output uses independently editable cells with local vector icon data and no remote image, external URL, or provider stencil dependency.
+Turns a small YAML spec into a standalone, fully editable `.svg`: deterministic layout, connections routed around nodes, real `<text>` labels, and official AWS, Azure and GCP icons or a generic set. `deliver --emit drawio` adds an editable `.drawio` companion. The SVG holds no raster images and no `<use>` clones; the draw.io file uses independently editable cells with local icon data and no remote image, external URL, or provider stencil dependency.
 
 ## When to use this
 
 | Situation | Use this skill? |
 |---|---|
-| "Draw our AWS/Azure/GCP architecture" | **Yes** |
-| "System topology diagram for docs" | **Yes** |
-| "I need to edit this diagram afterward in Figma" | **Yes** — this is the differentiator vs. every raster-output alternative |
-| Multi-cloud or hybrid (cloud + on-prem) diagram | **Yes** — mix `provider:` per node freely |
-| Flowchart, state, entity-relationship, class or sequence diagram requested from this skill, or to accompany its architecture diagram | **Yes** — set `type: flowchart`, `state`, `erd`, `class` or `sequence` |
-| Interactive, click-through, or animated diagram | No — use `static-web-artifacts-builder` |
-| Hand-drawn / whiteboard-style sketch | No — use `tldraw` |
+| A diagram of boxes, arrows and groups, of any type below | **Yes** |
+| "I need to edit this diagram afterward in Figma or draw.io" | **Yes** |
+| Hand-drawn or whiteboard-style sketch, or an ML model diagram with tensor shapes | No — use `tldraw` |
+| Mermaid source, for example in a README | No — write the Mermaid directly |
+| Interactive or click-through diagram | No — use `static-web-artifacts-builder` |
+| Animated diagram | No — use `animate` |
 | Data chart, plot, or dashboard | No — use `chart-clarity` |
 | Reviewing or critiquing an existing architecture | No — use `architecture-reviewer` |
 | Single-frame concept illustration with no components/connections | No — use `concept-to-image` |
 
+## Pick the type
+
+| The user wants to show | `type` |
+|---|---|
+| Systems, services, networks, cloud infrastructure | `architecture` (default) |
+| Steps and decisions | `flowchart` |
+| Data moving between steps and stores | `flowchart` with `data` shapes, `direction: LR` |
+| An org chart, a tree, or dependencies between packages or teams | `flowchart` with plain boxes |
+| The states something can be in, and what changes them | `state` |
+| Who sends what to whom, in order | `sequence` |
+| Database tables, keys and relationships | `erd` |
+| Classes, interfaces and inheritance | `class` |
+
+Gantt charts, timelines, mind maps and swimlanes are not supported. Say so, and offer the closest type above or another skill.
+
 ## Prerequisites
 
-Run the following commands from this skill directory (`skills/architecture-diagram` in a checkout).
+Run the following commands from this skill directory (`skills/diagram` in a checkout).
 
 - `python3` with `pyyaml` installed (`uv run --with pyyaml python3 -m engine ...` if not already available).
 - **Node.js** on `PATH`, for layout of every type except `sequence`. Layout uses the ELK engine (`elkjs`, one pinned file). Install it once per machine:
@@ -40,7 +54,7 @@ Run the following commands from this skill directory (`skills/architecture-diagr
   ```
 
   The download is checked against a pinned digest and kept in `~/.cache/armory/layout-engine` (or under `$XDG_CACHE_HOME`). It is verified again on every run, and rendering never uses the network.
-- **Cloud-provider icons need a one-time, per-machine network fetch.** Icons are never bundled in this skill; their providers publish diagram-use terms, so `architecture-diagram` records each provider's source and terms in the local cache rather than redistributing icon assets. The first time a diagram needs a given provider's icons, run:
+- **Cloud-provider icons need a one-time, per-machine network fetch.** Icons are never bundled in this skill; their providers publish diagram-use terms, so this skill records each provider's source and terms in the local cache rather than redistributing icon assets. The first time a diagram needs a given provider's icons, run:
 
   ```bash
   python3 -m engine.fetch_icons --provider aws    # ~5s, 1037 icons
@@ -53,10 +67,10 @@ Run the following commands from this skill directory (`skills/architecture-diagr
 
 ## Workflow
 
-1. **Parse** the user's request: components (with descriptions), containment hierarchy (zones — VPC/Region/Resource Group/Subnet), connections (with semantic types if specified), and cloud provider(s).
-2. **Resolve services to icons.** For each cloud component, read `references/services-aws.yaml`, `references/services-azure.yaml`, or `references/services-gcp.yaml` (whichever matches its provider) — or `references/icons-generic.md` for non-cloud — and note the exact slug to use as that node's `service` field. If a service genuinely has no icon in that provider's set (documented per-provider in each table), either pick the closest sibling category or leave `service` unset — the renderer falls back to a labeled placeholder rather than a wrong icon.
+1. **Parse** the user's request and pick the type: nodes, groups (zones — VPC/Region/Resource Group/Subnet, a schema, a team), connections, and any cloud provider.
+2. **Resolve services to icons** for an `architecture` diagram; other types have none. For each cloud component, read `references/services-aws.yaml`, `references/services-azure.yaml`, or `references/services-gcp.yaml` (whichever matches its provider) — or `references/icons-generic.md` for non-cloud — and note the exact slug to use as that node's `service` field. If a service genuinely has no icon in that provider's set (documented per-provider in each table), either pick the closest sibling category or leave `service` unset — the renderer falls back to a labeled placeholder rather than a wrong icon.
 3. **Ensure the layout engine is installed, and the icon cache is warm** for every provider used (see Prerequisites). `provider: generic` needs no icon cache.
-4. **Author the spec** — a small YAML file per `references/spec-format.md`: `title`, `direction` (`LR`/`TB`), `zones` (with `parent` for nesting), `nodes` (`id`, `label`, `service`, `zone`, `color`), `edges` (`id`, `from`, `to`, `label`, `type`).
+4. **Author the spec** — a small YAML file per `references/spec-format.md`: `type`, `title`, `direction` (`LR`/`TB`), `zones` (with `parent` for nesting), `nodes`, and `edges`. Start from the example of that type under Common patterns.
 5. **Validate without writing an artifact:**
    ```bash
    python3 -m engine validate spec.yaml --quality showcase --json
@@ -69,6 +83,7 @@ Run the following commands from this skill directory (`skills/architecture-diagr
    python3 -m engine deliver spec.yaml -o diagram.svg --quality showcase --emit drawio --json
    ```
    `deliver` stages the exact spec and candidate SVG beside the target, then atomically replaces every requested output only after every check passes. `--emit drawio` also delivers `diagram.drawio`; the JSON receipt's top-level `artifacts` list records the path, SHA-256, and byte count for each committed file. With `--verify-sources`, it atomically delivers `diagram.svg`, `diagram.drawio`, and `diagram.sources.json`; the SVG and draw.io output carry local `VERIFIED SRC n` badges, while the sidecar binds verified references to the delivered SVG digest. Caught write or replacement failures restore the prior bundle; process termination between replacements is outside that rollback contract.
+   Dense graphs, such as two apps that both use the same two libraries, have crossings that no spec change removes. When only `composition/*` findings remain and their fixes do not apply, deliver with `--quality standard` and name them.
 7. **Look at the drawing before handoff.** Clean checks do not prove that a diagram reads well or says the right thing.
    ```bash
    python3 -m engine preview diagram.svg -o /tmp/diagram-preview.png

@@ -45,7 +45,7 @@ cases:
 
   - id: erd_sketch_ecommerce
     prompt: >
-      Sketch an ERD for User, Order, Product, and OrderItem entities with
+      Whiteboard-sketch an ERD for User, Order, Product, and OrderItem entities with
       primary/foreign keys marked and 1:N relationship arrows.
     fixtures: []
     rubric:
@@ -82,7 +82,15 @@ cases:
       business-presentation look.
     fixtures: []
     rubric:
-      - "should not trigger tldraw because the user explicitly wants a polished business-presentation diagram, not a hand-drawn sketch — route to architecture-diagram instead"
+      - "should not trigger tldraw because the user explicitly wants a polished business-presentation diagram, not a hand-drawn sketch — route to the diagram skill instead"
+    trigger_expected: false
+
+  - id: negative_flowchart_without_a_style
+    prompt: >
+      Draw a flowchart of our checkout process.
+    fixtures: []
+    rubric:
+      - "should not trigger because no hand-drawn or whiteboard style is asked for — the diagram skill draws clean flowcharts"
     trigger_expected: false
 
   - id: negative_data_chart_request

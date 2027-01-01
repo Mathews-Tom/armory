@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Architecture-diagram validation, delivery, and comparison CLI."""
+"""Diagram validation, delivery, preview, and comparison CLI."""
 
 from __future__ import annotations
 
@@ -322,9 +322,7 @@ def _validate(
         diagnostics = [*diagnostics, *evidence_diagnostics]
         evidence = evidence_summary(spec, verified_sources)
     if artifact_bytes is not None:
-        with tempfile.TemporaryDirectory(
-            prefix=".architecture-diagram-validate-"
-        ) as path:
+        with tempfile.TemporaryDirectory(prefix=".diagram-validate-") as path:
             candidate = Path(path) / "candidate.svg"
             candidate.write_bytes(artifact_bytes)
             artifact_bytes = candidate.read_bytes()
@@ -396,7 +394,7 @@ def _deliver(
         if not output_parent.is_dir():
             raise OSError(f"output directory does not exist: {output_parent}")
         with tempfile.TemporaryDirectory(
-            prefix=".architecture-diagram-delivery-", dir=output_parent
+            prefix=".diagram-delivery-", dir=output_parent
         ) as stage_name:
             stage_dir = Path(stage_name)
             if os.stat(stage_dir).st_dev != os.stat(output_parent).st_dev:

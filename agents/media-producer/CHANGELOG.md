@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+
+- `architecture-diagram` is now `diagram` (4.0.0, no alias). Flowcharts, state, sequence, ER and class diagrams route to it as well as architecture.
+
 ## 1.2.0
 
 - Distinguish real local-web capture, launch teasers, and authored motion graphics. Use `walkthrough-video` for requested live footage without changing explicit composition engine precedence.

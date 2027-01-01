@@ -151,7 +151,7 @@ class GitHubSource:
         body = self._get(
             "raw.githubusercontent.com",
             f"/{self.repo}/{self.sha}/{path}",
-            {"User-Agent": "armory-architecture-diagram"},
+            {"User-Agent": "armory-diagram"},
         )
         return body.decode("utf-8")
 
@@ -160,7 +160,7 @@ class GitHubSource:
             "api.github.com",
             f"/repos/{self.repo}/git/trees/{self.sha}?recursive=1",
             {
-                "User-Agent": "armory-architecture-diagram",
+                "User-Agent": "armory-diagram",
                 "Accept": "application/vnd.github+json",
             },
         )

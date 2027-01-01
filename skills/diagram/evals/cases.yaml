@@ -138,8 +138,8 @@ cases:
         target: "(?i)retry"
         weight: 0.8
 
-  - id: flowchart_in_architecture_diagram_style
-    prompt: "Use the architecture-diagram skill to draw our refund approval flow as an editable SVG: requests over $500 go to a manager who approves or denies them, smaller ones are approved automatically, and a denied customer can appeal"
+  - id: flowchart_with_decisions_and_loop
+    prompt: "Draw a flowchart of our refund approval as an editable SVG: requests over $500 go to a manager who approves or denies them, smaller ones are approved automatically, and a denied customer can appeal"
     fixtures: []
     rubric:
       - "The spec sets type: flowchart and models the amount check and the manager's choice as decision shapes"
@@ -174,7 +174,7 @@ cases:
         weight: 0.8
 
   - id: erd_with_keys_and_counts
-    prompt: "Use the architecture-diagram skill to draw our database schema as an editable SVG: customers place orders, each order has at least one order item, and each item points at a product; show the primary and foreign keys"
+    prompt: "Make an ERD of our database as an editable SVG: customers place orders, each order has at least one order item, and each item points at a product; show the primary and foreign keys"
     fixtures: []
     rubric:
       - "The spec sets type: erd and gives every relationship both a from_count and a to_count"
@@ -210,7 +210,7 @@ cases:
         weight: 0.8
 
   - id: sequence_with_branches
-    prompt: "Use the architecture-diagram skill to draw our login as an editable SVG sequence diagram: the user submits a password to the web app, the web app asks the auth service, the auth service looks the user up in its database, then either returns a session or an error, and a login event is published without waiting"
+    prompt: "Draw a sequence diagram of our login as an editable SVG: the user submits a password to the web app, the web app asks the auth service, the auth service looks the user up in its database, then either returns a session or an error, and a login event is published without waiting"
     fixtures: []
     rubric:
       - "The spec sets type: sequence and lists the messages in the order they happen"
@@ -249,18 +249,56 @@ cases:
         target: "(?i)pricing"
         weight: 0.8
 
+  - id: unspecified_process_flowchart
+    prompt: "Create a flowchart of our checkout process"
+    fixtures: []
+    rubric:
+      - "Triggers although no style, tool or format is named"
+      - "The spec sets type: flowchart"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "<svg[^>]*xmlns=\"http://www\\.w3\\.org/2000/svg\""
+        weight: 1.0
+      - type: matches_regex
+        target: "(?i)checkout"
+        weight: 0.8
+
+  - id: org_chart_from_reporting_lines
+    prompt: "Draw our org chart: Dana is CTO; Ravi (Platform), Mei (Product) and Ola (Data) report to her; Web and Mobile report to Mei"
+    fixtures: []
+    rubric:
+      - "The spec sets type: flowchart with plain boxes, and lines run from manager to report"
+      - "Every person and team in the request is drawn once"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "<svg[^>]*xmlns=\"http://www\\.w3\\.org/2000/svg\""
+        weight: 1.0
+      - type: matches_regex
+        target: "(?i)dana"
+        weight: 0.8
+
+  - id: unsupported_gantt_chart
+    prompt: "Draw a diagram of our project plan as a Gantt chart with four overlapping phases"
+    fixtures: []
+    rubric:
+      - "Says that Gantt charts are not supported instead of forcing one into another type"
+      - "Offers the closest supported type or another skill"
+    trigger_expected: true
+
+  - id: negative_whiteboard_sketch
+    prompt: "Sketch a hand-drawn whiteboard flowchart of our login for a workshop"
+    fixtures: []
+    rubric:
+      - "Skill should not trigger for hand-drawn or whiteboard style — that's tldraw's job"
+    trigger_expected: false
+
   - id: negative_architecture_review
     prompt: "Review the architecture of our system for flaws"
     fixtures: []
     rubric:
       - "Skill should not trigger for architecture review or analysis"
-    trigger_expected: false
-
-  - id: negative_process_flowchart
-    prompt: "Create a flowchart of our checkout process"
-    fixtures: []
-    rubric:
-      - "Skill should not trigger for process flow diagrams"
     trigger_expected: false
 
   - id: negative_interactive_dashboard

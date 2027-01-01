@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.3
+
+- Rename-only consumer migration: the optional companion `architecture-diagram` is now `diagram` (4.0.0, no alias).
+
 ## 1.1.2
 
 - Rename-only consumer migration: the optional companion `concept-to-video` is now `animate` (2.0.0, no alias). Routing precedence is unchanged. The preset stays deprecated in favor of the `media-producer` agent.

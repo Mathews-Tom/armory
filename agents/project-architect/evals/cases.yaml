@@ -38,7 +38,7 @@ cases:
     prompt: "Generate an architecture diagram for our microservices setup."
     fixtures: []
     rubric:
-      - "does not activate project-architect (architecture-diagram skill territory)"
+      - "does not activate project-architect (diagram skill territory)"
     trigger_expected: false
 
   - id: implement_from_spec

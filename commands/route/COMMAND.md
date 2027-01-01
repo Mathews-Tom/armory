@@ -9,7 +9,7 @@ description: >-
   "help me pick a skill", "discover packages". Use this command when unsure
   which armory skill, agent, or command to use for a task.
 metadata:
-  version: 1.4.0
+  version: 1.5.0
   category: operations
   tags: [discovery, routing, meta, navigation]
   difficulty: beginner
@@ -57,7 +57,7 @@ When the user invokes `/route [task]`, match their task to the best armory packa
 | Break down a project into tasks | `task-decomposer` skill | `estimate-calibrator` |
 | Estimate effort/timeline | `estimate-calibrator` skill | `task-decomposer` |
 | Configure issue tracker, triage labels, glossary, and ADR lookup | `project-context-setup` skill | `task-decomposer`, `project-planner` |
-| Design system architecture | `project-architect` agent | `architecture-diagram` skill |
+| Design system architecture | `project-architect` agent | `diagram` skill |
 | Record architecture decisions | `adr-writer` skill | `architecture-reviewer` skill |
 | Plan a full project | `project-planner` agent | `task-decomposer`, `estimate-calibrator` |
 | Turn repo findings into implementation plans | `codebase-advisor` skill | `codebase-auditor` for report-only audit |
@@ -96,7 +96,7 @@ When the user invokes `/route [task]`, match their task to the best armory packa
 |------|----------------|-------------|
 | Review a PR | `pr-review` skill | `code-refiner` |
 | Full codebase audit / release quality gate | `codebase-auditor` agent | `codebase-advisor` when plan files are requested |
-| Architecture review | `architecture-reviewer` skill | `architecture-diagram` |
+| Architecture review | `architecture-reviewer` skill | `diagram` |
 | Find shallow modules worth deepening, or design one module's interface and seam | `module-deepening` skill | `architecture-reviewer` for a scored review; `codebase-advisor` or `/tdd` to implement the decision |
 | Security review | `security-reviewer` agent | `secret-scanner` agent |
 | Scan for secrets/credentials | `secret-scanner` agent | — |
@@ -150,7 +150,8 @@ Shipping routes keep the authority the user asked for. `ship-workflow` is the si
 | LinkedIn post | `linkedin-post-style` skill | `humanize` skill |
 | Blog post / article | `content-strategist` agent | `humanize` |
 | Slide presentation (HTML) | `html-presentation` skill | — |
-| Architecture diagram | `architecture-diagram` skill | `architecture-reviewer` |
+| Architecture, flowchart, state, sequence, ER, class or data flow diagram | `diagram` skill | `architecture-reviewer` |
+| Hand-drawn or whiteboard-style diagram | `tldraw` skill | — |
 | Generate image from concept | `concept-to-image` skill | — |
 | Animate a technical concept or algorithm (Manim or no engine named) | `animate` skill | — |
 | Video authored as HTML/CSS and rendered with Hyperframes | `html-video` skill | — |

@@ -70,15 +70,24 @@ def _cells(xml: str) -> dict[str, ElementTree.Element]:
     assert document.attrib == {"host": "app.diagrams.net", "type": "device"}
     diagram = document.find("./diagram")
     assert diagram is not None
-    assert diagram.attrib == {
-        "id": "architecture-diagram",
-        "name": "Architecture Diagram",
-    }
+    assert diagram.attrib["id"] == "diagram"
     root = document.find("./diagram/mxGraphModel/root")
     assert root is not None
     cells = {cell.attrib["id"]: cell for cell in root.findall("mxCell")}
     assert len(cells) == len(root.findall("mxCell"))
     return cells
+
+
+@pytest.mark.parametrize(
+    ("head", "name"), [("title: Shop & co", "Shop & co"), ("", "Diagram")]
+)
+def test_page_is_named_after_the_title(head: str, name: str) -> None:
+    spec = load_spec(f"{head}\nnodes: [{{id: a}}]\n")
+    document = ElementTree.fromstring(emit_drawio(spec, render(spec, _icon_lookup)))
+
+    page = document.find("./diagram")
+    assert page is not None
+    assert page.get("name") == name
 
 
 def test_projects_every_editable_category_into_independent_cells() -> None:

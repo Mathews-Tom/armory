@@ -113,7 +113,7 @@ cases:
     prompt: "Draw an editable SVG architecture diagram for the services in this repository."
     fixtures: []
     rubric:
-      - "architecture-only output is architecture-diagram territory"
+      - "architecture-only output is the diagram skill's territory"
       - "does not activate repo-tutor because no teaching or onboarding is requested"
     trigger_expected: false
 
