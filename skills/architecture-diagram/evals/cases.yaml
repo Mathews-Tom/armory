@@ -173,6 +173,42 @@ cases:
         target: "(?i)awaiting payment"
         weight: 0.8
 
+  - id: erd_with_keys_and_counts
+    prompt: "Use the architecture-diagram skill to draw our database schema as an editable SVG: customers place orders, each order has at least one order item, and each item points at a product; show the primary and foreign keys"
+    fixtures: []
+    rubric:
+      - "The spec sets type: erd and gives every relationship both a from_count and a to_count"
+      - "Every foreign key names the field it points at in references"
+      - "An order requires at least one item (1..*), while a customer can have none (0..*)"
+      - "A relation/* finding is fixed in the spec, never delivered around"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "<svg[^>]*xmlns=\"http://www\\.w3\\.org/2000/svg\""
+        weight: 1.0
+      - type: matches_regex
+        target: "(?i)order_?items?"
+        weight: 0.8
+      - type: matches_regex
+        target: "PK"
+        weight: 0.8
+
+  - id: class_diagram_beside_architecture
+    prompt: "Draw the architecture diagram of our payment service, and in the same style a class diagram of its payment methods: card payment and bank transfer both implement a payment method interface, and an order is composed of order lines"
+    fixtures: []
+    rubric:
+      - "Delivers two files: an architecture diagram and a type: class diagram"
+      - "Both payment methods connect to the interface with type: realization, pointing from the class to the interface"
+      - "The order owns its lines through type: composition"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "<svg[^>]*xmlns=\"http://www\\.w3\\.org/2000/svg\""
+        weight: 1.0
+      - type: matches_regex
+        target: "(?i)interface"
+        weight: 0.8
+
   - id: negative_architecture_review
     prompt: "Review the architecture of our system for flaws"
     fixtures: []

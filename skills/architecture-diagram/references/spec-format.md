@@ -5,9 +5,9 @@ The input to `python3 -m engine` is a small YAML file. This is the complete sche
 ## Top level
 
 ```yaml
-type: architecture | flowchart | state   # optional, default architecture
+type: architecture | flowchart | state | erd | class   # optional, default architecture
 title: string              # optional; omit for no title bar
-direction: LR | TB         # optional, default LR (TB when type is flowchart)
+direction: LR | TB         # optional, default LR (TB when type is flowchart or class)
 provider: aws | azure | gcp | generic   # optional, default generic — sets the default for nodes that omit their own provider
 profile: deployment-ownership            # optional; opt-in deployment validation
 sources: [...]              # optional authored source declarations
@@ -36,12 +36,79 @@ Text fields are read as written: `label: yes`, `label: 404` and `id: 1` stay tex
 | | `start` | Filled dot | The initial state |
 | | `end` | Ringed dot | A final state |
 | | `choice` | Small diamond | A transition that depends on a condition; labelled like a decision |
+| `erd` | `entity` | Table of fields | A database table or entity |
+| `class` | `class` | Table of attributes and methods | A class |
+| | `interface` | Table marked «interface» | An interface |
+| | `abstract` | Table with an italic name | An abstract class |
+| | `enum` | Table marked «enumeration» | A fixed set of values, listed under `attributes` |
 
-Flowchart and state nodes grow to fit their `label` and `sublabel`, which wrap between words. `color` sets the outline. They have no icon, so `service` is an error, as are `label`, `sublabel` and `sources` on `start`, `end` and `choice`. `profile` applies to architecture diagrams only.
+Flowchart and state nodes grow to fit their `label` and `sublabel`, which wrap between words. Entities and classes grow to fit their longest row. `color` sets the outline. Only architecture nodes have an icon, so `service` is an error elsewhere, as are `label`, `sublabel` and `sources` on `start`, `end` and `choice`. `profile` applies to architecture diagrams only.
 
-Zones group steps or states, for example by team or as a composite state. A connection always joins two nodes, never a zone.
+Zones group steps, states, tables or classes, for example by team, database schema or package. A connection always joins two nodes, never a zone.
 
-These types also get blocking `flow/*` checks: labelled and distinct branches, no connection into a `start` or out of an `end`, and every node reachable. Reachability starts from `start` nodes, or from `terminal` nodes with a way out. A diagram with neither is treated as an excerpt and not checked for it.
+Flowcharts and state diagrams also get blocking `flow/*` checks: labelled and distinct branches, no connection into a `start` or out of an `end`, and every node reachable. Reachability starts from `start` nodes, or from `terminal` nodes with a way out. A diagram with neither is treated as an excerpt and not checked for it.
+
+### Entity-relationship diagrams
+
+```yaml
+type: erd
+nodes:
+  - id: customers
+    fields:
+      - {name: id, type: uuid, key: pk}
+      - {name: email, type: text, key: uk}
+  - id: orders
+    fields:
+      - {name: id, type: uuid, key: pk}
+      - {name: customer_id, type: uuid, key: fk, references: customers.id}
+edges:
+  - {from: customers, to: orders, label: places, from_count: 1, to_count: 0..*}
+```
+
+A field has a `name` and optionally a `type`, a `key` (`pk`, `fk`, `uk`, or a list such as `[pk, fk]`) and `references`, written as `entity_id.field_name`. `references` is checked but not drawn: the relationship line shows it.
+
+Every relationship needs both counts. `from_count` says how many `from` entities belong to one `to` entity, and `to_count` the reverse. The example reads: one customer places zero or more orders. Counts are drawn as crow's feet:
+
+| Count | Meaning |
+|---|---|
+| `1` | Exactly one |
+| `0..1` | Zero or one |
+| `1..*` | One or more |
+| `0..*` | Zero or more |
+
+Blocking checks: both counts are set, each `references` names an existing field, a relationship connects the two entities, and the referenced end allows at most one. Model a many-to-many relationship through an entity that holds both keys.
+
+### Class diagrams
+
+```yaml
+type: class
+nodes:
+  - {id: order, label: Order, attributes: ["-id: UUID"], methods: ["+total(): Money"]}
+  - {id: line, label: OrderLine}
+  - {id: method, label: PaymentMethod, shape: interface}
+  - {id: card, label: CardPayment}
+edges:
+  - {from: order, to: line, type: composition, from_count: 1, to_count: 1..*}
+  - {from: order, to: method, type: dependency, label: pays with}
+  - {from: card, to: method, type: realization}
+```
+
+`attributes` and `methods` are lists of text, drawn as written. Quote each one: YAML reads an unquoted `+id: UUID` as a mapping, which is a `spec/invalid-member` error.
+
+The edge `type` sets the line and its ending:
+
+| `type` | `from` | `to` | Drawn as |
+|---|---|---|---|
+| `association` (default) | Class that knows the other | Known class | Open arrow |
+| `dependency` | Class that uses the other | Used class | Dashed, open arrow |
+| `inheritance` | Child | Parent | Hollow triangle at the parent |
+| `realization` | Implementing class | Interface | Dashed, hollow triangle at the interface |
+| `aggregation` | Whole | Part that can exist alone | Hollow diamond at the whole |
+| `composition` | Whole | Part that cannot | Filled diamond at the whole |
+
+A parent is placed before its children, so it is on top in a `TB` diagram, whatever other lines connect them. Only zones that depend on each other in both directions can prevent this. `from_count` and `to_count` are optional and written next to each end: a number, a range such as `2..5`, or `0..*`. Quote a lone `"*"`.
+
+Blocking checks: a class implements an interface through `realization` and any other parent through `inheritance`, neither has counts, and no class inherits from itself.
 
 ### Deployment ownership profile
 
@@ -73,6 +140,9 @@ nodes:
     label: string        # optional, defaults to id
     sublabel: string      # optional, second line under label (protocol, environment, etc.)
     shape: string          # optional, see Diagram types
+    fields: [...]          # erd only, see Entity-relationship diagrams
+    attributes: [...]      # class only, see Class diagrams
+    methods: [...]         # class only
     service: string        # optional, architecture only, icon cache slug
     provider: string        # optional, overrides the top-level provider for this node
     zone: string             # optional, id of the zone this node belongs to
@@ -110,6 +180,8 @@ edges:
     to: string            # required, a node id
     label: string           # optional
     type: realtime | batch | event | control | default   # optional, default "default"
+    from_count: string      # erd and class only; required for erd
+    to_count: string        # erd and class only; required for erd
     sources: [src-api]       # optional declared source ids, each at most once
 ```
 
@@ -117,12 +189,12 @@ An edge referencing a node id that doesn't exist in `nodes` is a spec error. Edg
 
 Under `profile: deployment-ownership`, a labeled cross-security-zone edge names the mechanism used at that boundary. The profile rejects an empty or whitespace-only label; it does not infer one from `type`, a service name, or endpoint labels.
 
-`type` drives both the connector's color/style and whether a legend renders — see the connection type table in `SKILL.md`. Cycles are fine: a loop starts at the node nothing else leads into, or at its first entry in `nodes`, and the connection that closes it is routed back around the diagram. Zones that connect in both directions form a loop too, so one of those connections runs backwards even when no single node repeats.
+In a class diagram, `type` takes the values under Class diagrams instead. An erd has one kind of line, so leave `type` out. For every other diagram, `type` drives both the connector's color/style and whether a legend renders — see the connection type table in `SKILL.md`. Cycles are fine: a loop starts at the node nothing else leads into, or at its first entry in `nodes`, and the connection that closes it is routed back around the diagram. Zones that connect in both directions form a loop too, so one of those connections runs backwards even when no single node repeats.
 
 ## Compare two specifications
 
 Run `python3 -m engine compare base.yaml head.yaml` to emit a deterministic JSON receipt. It matches nodes by their authored `id` and edges by their authored `id`; rendering hashes, generated geometry, labels-as-identifiers, and endpoint-pair matching never participate.
-Each node or edge is `added`, `removed`, `unchanged`, or has one or more statuses from disjoint authored field groups: node semantic fields produce `changed`, node `zone` produces `moved`, edge semantic fields (`label`, `type`) produce `changed`, and edge endpoints (`from`, `to`) produce `rerouted`. `changed_fields` records the exact JSON-pointer paths and before/after authored values.
+Each node or edge is `added`, `removed`, `unchanged`, or has one or more statuses from disjoint authored field groups: node semantic fields produce `changed`, node `zone` produces `moved`, edge semantic fields (`label`, `type`, `from_count`, `to_count`) produce `changed`, and edge endpoints (`from`, `to`) produce `rerouted`. `changed_fields` records the exact JSON-pointer paths and before/after authored values.
 
 Every receipt includes this limitation: `Authored specification only; no runtime impact, causality, risk, or merge safety is inferred.`
 

@@ -30,10 +30,10 @@ from .icons import (
     IconLookup,
 )
 from .layout import box_evidence
-from .model import ARCHITECTURE, Spec
+from .model import FLOW_TYPES, RELATION_TYPES, Spec
 from .receipts import comparison_receipt, receipt as build_receipt, sha256
 from .pipeline import RenderResult, render
-from .routing import edge_label_box
+from .routing import count_boxes, edge_label_box
 from .spec import SpecError, load_spec
 
 
@@ -47,7 +47,9 @@ def _extra_checks(spec: Spec | None) -> tuple[str, ...]:
     if spec is None:
         return ()
     profile = ("profile",) if spec.profile is not None else ()
-    return profile if spec.type == ARCHITECTURE else (*profile, "flow")
+    if spec.type in FLOW_TYPES:
+        return (*profile, "flow")
+    return (*profile, "relation") if spec.type in RELATION_TYPES else profile
 
 
 def _layout_report(spec: Spec, result: RenderResult) -> dict[str, object]:
@@ -89,6 +91,15 @@ def _layout_report(spec: Spec, result: RenderResult) -> dict[str, object]:
             }
             for routed in result.routed_edges
             if routed.edge.label
+        ]
+        + [
+            {
+                "edge": {"from": routed.edge.src, "to": routed.edge.dst},
+                "text": count,
+                "box": box_evidence(box),
+            }
+            for routed in result.routed_edges
+            for count, box in count_boxes(routed)
         ],
     }
 

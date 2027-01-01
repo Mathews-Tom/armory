@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ElementTree
+from itertools import pairwise
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
+from engine.connectors import ARROW_HEAD_LENGTH
 from engine.drawio import emit_drawio
 from engine.icons import IconRef
 from engine.pipeline import render
+from engine.routing import edge_label_box
 from engine.spec import load_spec
 
 
@@ -144,6 +148,53 @@ def test_parallel_lines_keep_their_own_attachment_points() -> None:
         assert box.x + float(style["exitX"]) * box.w == pytest.approx(x, abs=0.1)
         assert box.y + float(style["exitY"]) * box.h == pytest.approx(y, abs=0.1)
     assert result.routed_edges[0].points[0] != result.routed_edges[1].points[0]
+
+
+def test_icon_is_drawn_on_its_colored_tile() -> None:
+    spec = load_spec("nodes: [{id: a, service: s, color: '#C925D1'}, {id: b}]\n")
+    cells = _cells(emit_drawio(spec, render(spec, _icon_lookup)))
+    image = unquote(cells["icon-a"].attrib["style"].split("image=data:")[1])
+
+    assert '<rect width="64" height="64" rx="10" fill="#C925D1"/>' in image
+    assert cells["icon-b"].attrib["value"] == "B"
+    assert "fillColor=#3A3A3A" in cells["icon-b"].attrib["style"]
+
+
+@pytest.mark.parametrize("direction", ["LR", "TB"])
+def test_edge_label_is_where_the_drawing_has_it(direction: str) -> None:
+    spec = load_spec(
+        f"direction: {direction}\n"
+        "nodes: [{id: a}, {id: b}, {id: c}]\n"
+        "edges:\n"
+        "  - {id: x, from: a, to: b}\n  - {id: y, from: b, to: c}\n"
+        "  - {id: back, from: c, to: a, label: retry}\n"
+    )
+    result = render(spec, _icon_lookup)
+    routed = result.routed_edges[2]
+    geometry = _cells(emit_drawio(spec, result))["edge-label-back-2"].find("mxGeometry")
+    assert geometry is not None
+    offset = geometry.find("mxPoint")
+    assert offset is not None
+
+    # draw.io walks this share of the line, then adds the offset.
+    (from_x, from_y), (tip_x, tip_y) = routed.points[-2:]
+    length = abs(tip_x - from_x) + abs(tip_y - from_y)
+    reach = 1 + ARROW_HEAD_LENGTH / length
+    tip = (from_x + (tip_x - from_x) * reach, from_y + (tip_y - from_y) * reach)
+    path = [*routed.points[:-1], tip]
+    lengths = [abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in pairwise(path)]
+    left = (float(geometry.attrib["x"]) + 1) / 2 * sum(lengths)
+    for (start, end), segment in zip(pairwise(path), lengths, strict=True):
+        if left <= segment:
+            share = left / segment
+            x = start[0] + (end[0] - start[0]) * share + float(offset.attrib["x"])
+            y = start[1] + (end[1] - start[1]) * share + float(offset.attrib["y"])
+            break
+        left -= segment
+    label = edge_label_box(routed)
+
+    assert x == pytest.approx(label.x + label.w / 2, abs=0.1)
+    assert y == pytest.approx(label.y + label.h / 2, abs=0.1)
 
 
 def test_projection_is_deterministic_and_self_contained() -> None:

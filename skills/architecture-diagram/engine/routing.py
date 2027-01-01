@@ -6,6 +6,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
+from .connectors import (
+    ENDING_HALF_WIDTH,
+    drawn_counts,
+    edge_glyphs,
+    end_lengths,
+)
 from .layout import (
     EDGE_LABEL_FONT_SIZE,
     SOURCE_BADGE_FONT_SIZE,
@@ -19,10 +25,13 @@ from .layout import (
 from .model import Edge, Spec
 
 MIN_PORT_GAP = 10.0
-ARROW_HEAD_LENGTH = 6.0
 MIN_INTERIOR_ROUTE_SEGMENT = 16.0
 LABEL_ROUTE_CLEARANCE = 4.0
 LABEL_ROUTE_GAP = 6.0
+COUNT_NODE_GAP = 4.0
+COUNT_ROUTE_GAP = 9.0
+# A count this far from other lines cannot be read as theirs.
+COUNT_FOREIGN_GAP = 18.0
 
 Point = tuple[float, float]
 
@@ -32,6 +41,8 @@ class RoutedEdge:
     edge: Edge
     points: tuple[tuple[float, float], ...]
     label_pos: tuple[float, float]
+    # Text origins of the counts written at `from` and `to`.
+    count_pos: tuple[Point, Point] = ((0.0, 0.0), (0.0, 0.0))
 
     @property
     def path_d(self) -> str:
@@ -64,10 +75,11 @@ class PortSide:
     low: float
     high: float
     taken: tuple[float, ...]
+    gap: float = MIN_PORT_GAP
 
     def accepts(self, axis: float) -> bool:
         return self.low <= axis <= self.high and all(
-            abs(axis - other) >= MIN_PORT_GAP for other in self.taken
+            abs(axis - other) >= self.gap for other in self.taken
         )
 
 
@@ -147,13 +159,7 @@ def straighten_route(
 
 def edge_label_box(routed: RoutedEdge) -> Box:
     """Return the text mask occupied by an emitted edge label."""
-    x, baseline = routed.label_pos
-    return Box(
-        x,
-        baseline - EDGE_LABEL_FONT_SIZE,
-        text_width(routed.edge.label, EDGE_LABEL_FONT_SIZE),
-        EDGE_LABEL_FONT_SIZE,
-    )
+    return _text_box(routed.edge.label, routed.label_pos)
 
 
 def segment_box(start: tuple[float, float], end: tuple[float, float]) -> Box:
@@ -185,6 +191,85 @@ def edge_text_box(routed: RoutedEdge) -> Box | None:
         return None
     x, baseline = routed.label_pos
     return Box(x, baseline - EDGE_LABEL_FONT_SIZE, *size)
+
+
+def count_boxes(routed: RoutedEdge) -> list[tuple[str, Box]]:
+    """Return the area of each count written beside a line end."""
+    return [
+        (count, _text_box(count, position))
+        for count, position in zip(
+            drawn_counts(routed.edge), routed.count_pos, strict=True
+        )
+        if count
+    ]
+
+
+def ending_boxes(routed: RoutedEdge) -> list[Box]:
+    """Return the area of each diamond, triangle or crow's foot on one route."""
+    boxes: list[Box] = []
+    ends = (routed.points[:2], routed.points[-1:-3:-1])
+    if edge_glyphs(routed.edge) is None:
+        return boxes
+    for length, ((x, y), (next_x, next_y)) in zip(
+        end_lengths(routed.edge), ends, strict=True
+    ):
+        if not length:
+            continue
+        # The ending continues the line for `length`, up to the node.
+        if x == next_x:
+            top = y if y > next_y else y - length
+            boxes.append(Box(x - ENDING_HALF_WIDTH, top, 2 * ENDING_HALF_WIDTH, length))
+        else:
+            left = x if x > next_x else x - length
+            boxes.append(
+                Box(left, y - ENDING_HALF_WIDTH, length, 2 * ENDING_HALF_WIDTH)
+            )
+    return boxes
+
+
+def edge_texts(routed: RoutedEdge) -> list[tuple[str, Box]]:
+    """Describe and locate every piece of text drawn beside one route."""
+    texts = [(f"count {count!r}", box) for count, box in count_boxes(routed)]
+    label_box = edge_text_box(routed)
+    if label_box is not None:
+        edge = routed.edge
+        name = f"label {edge.label!r}" if edge.label else "source badge"
+        texts.insert(0, (name, label_box))
+    return texts
+
+
+def _text_box(text: str, position: Point) -> Box:
+    x, baseline = position
+    return Box(
+        x,
+        baseline - EDGE_LABEL_FONT_SIZE,
+        text_width(text, EDGE_LABEL_FONT_SIZE),
+        EDGE_LABEL_FONT_SIZE,
+    )
+
+
+def _count_candidates(routed: RoutedEdge, at_target: int, count: str) -> list[Point]:
+    """List text origins on both sides of a line end, closest to the node first."""
+    points = routed.points[::-1] if at_target else routed.points
+    (x, y), (next_x, next_y) = points[:2]
+    width = text_width(count, EDGE_LABEL_FONT_SIZE)
+    height = EDGE_LABEL_FONT_SIZE
+    reach = end_lengths(routed.edge)[at_target]
+    candidates = []
+    for step in (0, 1, 2):
+        if x == next_x:
+            away = 1 if next_y > y else -1
+            near = y - away * reach + away * (COUNT_NODE_GAP + step * height)
+            baseline = near + height if away > 0 else near
+            sides = (x + COUNT_ROUTE_GAP, x - COUNT_ROUTE_GAP - width)
+            candidates += [(left, baseline) for left in sides]
+        else:
+            away = 1 if next_x > x else -1
+            near = x - away * reach + away * (COUNT_NODE_GAP + step * height)
+            left = near if away > 0 else near - width
+            sides = (y - COUNT_ROUTE_GAP, y + COUNT_ROUTE_GAP + height)
+            candidates += [(left, baseline) for baseline in sides]
+    return candidates
 
 
 def _label_candidates(
@@ -251,22 +336,62 @@ def place_labels(
         ink.append(zone_title_box(zone, zone_box))
 
     for routed in routed_edges:
-        text = edge_text_box(routed)
-        if text is None:
-            continue
-        candidates = [routed.label_pos, *_label_candidates(routed.points, text)]
-        for candidate in candidates:
-            routed.label_pos = candidate
-            text = edge_text_box(routed)
-            assert text is not None
-            if (
+        ink += ending_boxes(routed)
+
+    def first_clear(
+        candidates: list[Point],
+        size: tuple[float, float],
+        foreign_lines: Sequence[Box] = (),
+    ) -> Point:
+        def is_clear(text: Box, foreign_gap: float) -> bool:
+            return (
                 text.x >= 0
                 and not any(text.overlaps(box) for box in ink)
                 and all(text.gap_to(line) >= LABEL_ROUTE_CLEARANCE for line in lines)
-            ):
-                break
-        else:
-            routed.label_pos = candidates[0]
-            text = edge_text_box(routed)
-            assert text is not None
-        ink.append(text)
+                and all(text.gap_to(line) >= foreign_gap for line in foreign_lines)
+            )
+
+        texts = [
+            Box(left, baseline - EDGE_LABEL_FONT_SIZE, *size)
+            for left, baseline in candidates
+        ]
+        chosen = next(
+            (
+                index
+                for foreign_gap in (
+                    (COUNT_FOREIGN_GAP, 0.0) if foreign_lines else (0.0,)
+                )
+                for index, text in enumerate(texts)
+                if is_clear(text, foreign_gap)
+            ),
+            0,
+        )
+        ink.append(texts[chosen])
+        return candidates[chosen]
+
+    # Counts have few places to go, so they choose before the labels do.
+    for routed in routed_edges:
+        if not any(drawn_counts(routed.edge)):
+            continue
+        foreign_lines = [
+            segment_box(start, end)
+            for other in routed_edges
+            if other is not routed
+            for start, end in pairwise(other.points)
+        ]
+        positions = [
+            first_clear(
+                _count_candidates(routed, at_target, count),
+                (text_width(count, EDGE_LABEL_FONT_SIZE), EDGE_LABEL_FONT_SIZE),
+                foreign_lines,
+            )
+            if count
+            else (0.0, 0.0)
+            for at_target, count in enumerate(drawn_counts(routed.edge))
+        ]
+        routed.count_pos = (positions[0], positions[1])
+    for routed in routed_edges:
+        text = edge_text_box(routed)
+        if text is not None:
+            candidates = [routed.label_pos, *_label_candidates(routed.points, text)]
+            routed.label_pos = first_clear(candidates, (text.w, text.h))

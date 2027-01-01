@@ -10,6 +10,8 @@ from .model import ICON_SHAPE, Node, Spec, Zone
 from .spec import _spec_error
 
 ICON = 64
+ICON_INSET = 9
+ICON_RADIUS = 10
 NODE_W = 120
 MARGIN = 32
 TITLE_H = 44

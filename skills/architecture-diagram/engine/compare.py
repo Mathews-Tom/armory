@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+
 from .model import Spec
 from .spec import SpecError, _spec_error
 
@@ -10,6 +12,9 @@ _NODE_SEMANTIC_FIELDS = (
     "service",
     "sublabel",
     "shape",
+    "fields",
+    "attributes",
+    "methods",
     "color",
     "provider",
     "owner",
@@ -17,7 +22,7 @@ _NODE_SEMANTIC_FIELDS = (
     "storage",
 )
 _NODE_SCOPE_FIELDS = ("zone",)
-_EDGE_SEMANTIC_FIELDS = ("label", "type")
+_EDGE_SEMANTIC_FIELDS = ("label", "type", "from_count", "to_count")
 _EDGE_ROUTE_FIELDS = ("from", "to")
 
 
@@ -47,6 +52,9 @@ def _canonical_nodes(spec: Spec) -> dict[str, dict[str, object]]:
             "service": node.service,
             "sublabel": node.sublabel,
             "shape": node.shape,
+            "fields": [asdict(field) for field in node.fields],
+            "attributes": list(node.attributes),
+            "methods": list(node.methods),
             "color": node.color,
             "provider": node.provider,
             "owner": node.owner,
@@ -81,6 +89,8 @@ def _canonical_edges(spec: Spec) -> dict[str, dict[str, object]]:
             "to": edge.dst,
             "label": edge.label,
             "type": edge.type,
+            "from_count": edge.src_count,
+            "to_count": edge.dst_count,
         }
     return edges
 

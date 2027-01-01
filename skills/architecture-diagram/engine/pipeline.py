@@ -27,6 +27,7 @@ from .icons import IconCacheError, IconLookup, IconRef
 from .layout import Box
 from .model import Spec
 from .profile import check_deployment_profile
+from .relation_checks import check_relations
 from .routing import RoutedEdge
 from .svg import check_editability, emit_svg
 
@@ -49,7 +50,7 @@ class RenderResult:
         return not self.errors
 
 
-def _without_sources(spec: Spec) -> Spec:
+def without_sources(spec: Spec) -> Spec:
     """Drop source references, so badges that are not drawn take no space."""
     return replace(
         spec,
@@ -65,10 +66,11 @@ def render(
     source_badges: bool = False,
 ) -> RenderResult:
     if not source_badges:
-        spec = _without_sources(spec)
+        spec = without_sources(spec)
     diagnostics: list[Diagnostic] = []
     diagnostics += check_deployment_profile(spec)
     diagnostics += check_flow(spec)
+    diagnostics += check_relations(spec)
     layout = compute_layout(spec)
     node_boxes, zone_boxes = layout.node_boxes, layout.zone_boxes
     routed_edges = layout.routed_edges

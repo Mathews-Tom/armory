@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from .connectors import DASHED_LINES, GLYPHS, edge_glyphs
 from .diagnostics import Diagnostic, SEVERITY_ERROR
 from .icons import IconRef
 from .layout import (
     EDGE_LABEL_FONT_SIZE,
     ICON,
+    ICON_INSET,
+    ICON_RADIUS,
     MARGIN,
     MIN_NODE_TEXT_FONT_SIZE,
     NODE_LABEL_FONT_SIZE,
@@ -22,15 +25,21 @@ from .layout import (
     text_width,
     zone_ancestors,
 )
-from .model import ICON_SHAPE, MARKER_SHAPES, Node, Spec, Zone
-from .routing import RoutedEdge, edge_text_box
+from .model import ICON_SHAPE, MARKER_SHAPES, RELATION_TYPES, Edge, Node, Spec, Zone
+from .routing import RoutedEdge, count_boxes, edge_texts
 from .shapes import (
     DATA_SLANT,
     STATE_RADIUS,
     LABEL_LINE_H,
     SUBLABEL_LINE_H,
     SUBPROCESS_BAR,
+    TABLE_KEY_FONT_SIZE,
+    TABLE_ROW_FONT_SIZE,
+    TABLE_ROW_H,
+    TABLE_RULE_H,
+    TABLE_SHAPES,
     shape_text,
+    table_layout,
     terminal_radius,
 )
 
@@ -43,6 +52,7 @@ EDGE_COLORS = {
 }
 
 CANVAS_COLOR = "#FAFAF8"
+TABLE_HEADER_COLOR = "#EEF1F5"
 
 _FORBIDDEN_MARKERS = ("<image", "base64,", "<use ", "<use>")
 
@@ -137,13 +147,12 @@ def _node_svg(
     parts = [f'<g id="node-{_escape(node.id)}"{_source_attributes(source_ids)}']
     icon_position = icon_box(box)
     parts.append(
-        f'<rect x="{icon_position.x:g}" y="{icon_position.y:g}" width="{ICON:g}" height="{ICON:g}" rx="10" fill="{node.color}"/>'
+        f'<rect x="{icon_position.x:g}" y="{icon_position.y:g}" width="{ICON:g}" height="{ICON:g}" rx="{ICON_RADIUS}" fill="{node.color}"/>'
     )
     if icon is not None:
-        inset = 9
         parts.append(
-            f'<svg x="{icon_position.x + inset:g}" y="{icon_position.y + inset:g}" width="{ICON - inset * 2:g}" '
-            f'height="{ICON - inset * 2:g}" viewBox="{icon.view_box}" color="#FFFFFF">{icon.body}</svg>'
+            f'<svg x="{icon_position.x + ICON_INSET:g}" y="{icon_position.y + ICON_INSET:g}" width="{ICON - ICON_INSET * 2:g}" '
+            f'height="{ICON - ICON_INSET * 2:g}" viewBox="{icon.view_box}" color="#FFFFFF">{icon.body}</svg>'
         )
     else:
         if node.service:
@@ -265,6 +274,67 @@ def _shape_svg(node: Node, box: Box, source_badges: bool) -> str:
     return "".join(parts)
 
 
+def _table_svg(node: Node, box: Box, source_badges: bool) -> str:
+    """Draw an entity or class: a header above rows of aligned text."""
+    source_ids = node.sources if source_badges else ()
+    table = table_layout(node)
+    center, rule_y = box.x + box.w / 2, box.y + table.header_height
+    paint = f'stroke="{node.color}" stroke-width="1.5"'
+    parts = [
+        f'<g id="node-{_escape(node.id)}"{_source_attributes(source_ids)}',
+        f'<rect x="{box.x:g}" y="{box.y:g}" width="{box.w:g}" height="{box.h:g}" fill="#FFFFFF" {paint}/>',
+        f'<rect x="{box.x:g}" y="{box.y:g}" width="{box.w:g}" height="{table.header_height:g}" fill="{TABLE_HEADER_COLOR}" {paint}/>',
+    ]
+    y = box.y + table.header_padding
+    if table.stereotype:
+        parts.append(
+            f'<text x="{center:g}" y="{y + 11:g}" font-size="{NODE_SUBLABEL_FONT_SIZE:g}" text-anchor="middle" fill="#6B7280">{table.stereotype}</text>'
+        )
+        y += SUBLABEL_LINE_H
+    slant = ' font-style="italic"' if node.shape == "abstract" else ""
+    parts.append(
+        f'<text x="{center:g}" y="{y + 12:g}" font-size="{NODE_LABEL_FONT_SIZE:g}" font-weight="600"{slant} text-anchor="middle" fill="#1F2937">{_escape(node.label)}</text>'
+    )
+    y += LABEL_LINE_H
+    if node.sublabel:
+        parts.append(
+            f'<text x="{center:g}" y="{y + 10:g}" font-size="{NODE_SUBLABEL_FONT_SIZE:g}" text-anchor="middle" fill="#6B7280">{_escape(node.sublabel)}</text>'
+        )
+        y += SUBLABEL_LINE_H
+    parts.append(_source_badge(source_ids, center, y + 9))
+
+    y = rule_y
+    for index, group in enumerate(table.groups):
+        if index:
+            rule_y = y + TABLE_RULE_H / 2
+            parts.append(
+                f'<path d="M{box.x:g},{rule_y:g} H{box.x2:g}" stroke="{node.color}" stroke-width="1"/>'
+            )
+            y += TABLE_RULE_H
+        for row in group:
+            for column, (offset, text) in enumerate(
+                zip(table.column_x, row, strict=True)
+            ):
+                if text:
+                    parts.append(
+                        f'<text x="{box.x + offset:g}" y="{y + 14:g}" {_column_style(node, column)}>{_escape(text)}</text>'
+                    )
+            y += TABLE_ROW_H
+    parts.append("</g>")
+    return "".join(parts)
+
+
+def _column_style(node: Node, column: int) -> str:
+    """Return the look of one entity column (keys, name, type) or class member."""
+    if node.shape != "entity" or column == 1:
+        return f'font-size="{TABLE_ROW_FONT_SIZE:g}" fill="#1F2937"'
+    if column == 0:
+        return (
+            f'font-size="{TABLE_KEY_FONT_SIZE:g}" font-weight="700" fill="{node.color}"'
+        )
+    return f'font-size="{TABLE_ROW_FONT_SIZE:g}" fill="#6B7280"'
+
+
 def _zone_svg(zone: Zone, box: Box) -> str:
     return (
         f'<g id="zone-{_escape(zone.id)}">'
@@ -285,14 +355,40 @@ def _zone_title_svg(zone: Zone, box: Box) -> str:
 
 
 def _dash_attribute(edge_type: str) -> str:
-    return ' stroke-dasharray="6 4"' if edge_type == "batch" else ""
+    return ' stroke-dasharray="6 4"' if edge_type in DASHED_LINES else ""
+
+
+def _marker_attributes(edge: Edge) -> str:
+    glyphs = edge_glyphs(edge)
+    if glyphs is None:
+        return f'marker-end="url(#arrow-{edge.type})"'
+    return " ".join(
+        f'marker-{place}="url(#end-{name})"'
+        for place, name in zip(("start", "end"), glyphs, strict=True)
+        if name
+    )
+
+
+def _glyph_markers_svg(edges: list[Edge]) -> str:
+    """Define each line ending in use, drawn from the line's end to the node."""
+    used = {name for edge in edges for name in edge_glyphs(edge) or () if name}
+    color = EDGE_COLORS["default"]
+    parts = []
+    for name in sorted(used):
+        glyph = GLYPHS[name]
+        fill = {"canvas": CANVAS_COLOR, "line": color}.get(glyph.fill, "none")
+        parts.append(
+            f'<marker id="end-{name}" viewBox="0 -9 {glyph.length:g} 18" refX="0" refY="0" markerWidth="{glyph.length:g}" markerHeight="18" '
+            f'markerUnits="userSpaceOnUse" orient="auto-start-reverse" overflow="visible"><path d="{glyph.path}" fill="{fill}" stroke="{color}" stroke-width="1.5"/></marker>'
+        )
+    return "".join(parts)
 
 
 def _edge_svg(routed: RoutedEdge, source_badges: bool) -> str:
     edge = routed.edge
     color = EDGE_COLORS.get(edge.type, EDGE_COLORS["default"])
     dash = _dash_attribute(edge.type)
-    marker = f'marker-end="url(#arrow-{edge.type})"'
+    marker = _marker_attributes(edge)
     source_ids = edge.sources if source_badges else ()
     parts = [
         f'<g id="edge-{_escape(edge.src)}-{_escape(edge.dst)}"{_source_attributes(source_ids)}'
@@ -304,6 +400,10 @@ def _edge_svg(routed: RoutedEdge, source_badges: bool) -> str:
         x, y = routed.label_pos
         parts.append(
             f'<text x="{x:g}" y="{y:g}" font-size="{EDGE_LABEL_FONT_SIZE:g}" fill="{color}">{_escape(edge.label)}</text>'
+        )
+    for count, box in count_boxes(routed):
+        parts.append(
+            f'<text x="{box.x:g}" y="{box.y2:g}" font-size="{EDGE_LABEL_FONT_SIZE:g}" fill="{color}">{_escape(count)}</text>'
         )
     x, y = routed.label_pos
     badge_y = y + SOURCE_BADGE_LINE_H if edge.label else y
@@ -341,7 +441,7 @@ def emit_svg(
     all_extents = [
         *node_boxes.values(),
         *zone_boxes.values(),
-        *(text for routed in routed_edges if (text := edge_text_box(routed))),
+        *(box for routed in routed_edges for _, box in edge_texts(routed)),
     ]
     right_edges = [box.x2 for box in all_extents]
     right_edges.append(MARGIN + text_width(spec.title, TITLE_FONT_SIZE))
@@ -352,7 +452,7 @@ def emit_svg(
     height = round(max(bottom_edges) + MARGIN)
 
     edge_types = {edge.type for edge in spec.edges}
-    show_legend = len(edge_types) > 1
+    show_legend = len(edge_types) > 1 and spec.type not in RELATION_TYPES
     legend_height = 12 + len(edge_types) * 18 if show_legend else 0
     height += legend_height
 
@@ -370,6 +470,7 @@ def emit_svg(
             f'<marker id="arrow-{edge_type}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" '
             f'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="{color}"/></marker>'
         )
+    parts.append(_glyph_markers_svg(spec.edges))
     parts.append("</defs>")
 
     if spec.title:
@@ -386,6 +487,9 @@ def emit_svg(
     for zone_id, zone_box in zone_boxes.items():
         parts.append(_zone_title_svg(zone_by_id[zone_id], zone_box))
     for node in spec.nodes:
+        if node.shape in TABLE_SHAPES:
+            parts.append(_table_svg(node, node_boxes[node.id], source_badges))
+            continue
         if node.shape != ICON_SHAPE:
             parts.append(_shape_svg(node, node_boxes[node.id], source_badges))
             continue

@@ -91,7 +91,7 @@ packages:
     difficulty: advanced
     phase: review
   - name: architecture-diagram
-    version: 3.1.0
+    version: 3.2.0
     description: 'Generate architecture diagrams as fully editable SVG with native AWS, Azure, and GCP icons for cloud diagrams,
       or hand-drawn generic icons for everything else. Optionally deliver a self-contained editable draw.io mxGraph companion.
       Deterministic layout computes zone nesting and orthogonal routing instead of hand-placed coordinates. Triggers on: "architecture

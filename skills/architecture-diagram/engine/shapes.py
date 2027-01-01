@@ -20,7 +20,7 @@ from .layout import (
     source_badge_text,
     text_width,
 )
-from .model import ICON_SHAPE, MARKER_SHAPES, Node
+from .model import DIAGRAM_SHAPES, ICON_SHAPE, MARKER_SHAPES, RELATION_TYPES, Node
 
 LABEL_LINE_H = 16
 SUBLABEL_LINE_H = 14
@@ -29,6 +29,14 @@ SUBPROCESS_BAR = 8
 STATE_RADIUS = 10
 MARKER_SIZE = 28
 MAX_TERMINAL_RADIUS = 28
+TABLE_SHAPES = tuple(
+    shape for diagram_type in RELATION_TYPES for shape in DIAGRAM_SHAPES[diagram_type]
+)
+TABLE_ROW_H = 20
+TABLE_RULE_H = 8
+TABLE_ROW_FONT_SIZE = 11.0
+TABLE_KEY_FONT_SIZE = 9.0
+TABLE_PADDING = 10
 PORT_GUTTER = 8.0
 PORT_MAX_SPACING = 14.0
 
@@ -38,6 +46,12 @@ _PADDING_X = 16
 _PADDING_Y = 12
 _MIN_WIDTH = 96
 _MIN_HEIGHT = 40
+_MIN_TABLE_WIDTH = 120
+# Lets lines on a small table move to straighten short steps.
+_TABLE_SHIFT_ROOM = 24
+_TABLE_HEADER_PADDING = 6
+_TABLE_COLUMN_GAP = 12
+_STEREOTYPES = {"interface": "«interface»", "enum": "«enumeration»"}
 _MIN_DECISION_HEIGHT = 64
 _DECISION_STRETCH = 2.4
 # Punctuation that must not start a line.
@@ -97,19 +111,100 @@ def shape_text(node: Node) -> ShapeText:
     return ShapeText(label, sublabel, max(widths, default=0.0), height)
 
 
-def node_size(node: Node, line_ends: Mapping[str, int]) -> tuple[int, int]:
+@dataclass(frozen=True)
+class Table:
+    """A header above groups of rows, each row split into aligned columns."""
+
+    stereotype: str
+    header_height: int
+    header_padding: int
+    groups: list[list[tuple[str, ...]]]
+    column_x: list[float]
+    width: float
+    height: int
+
+
+def _cell_width(text: str, font_size: float) -> float:
+    """Measure one cell; runs of W and M would otherwise reach the next column."""
+    return text_width(text, font_size) + 0.13 * font_size * sum(
+        text.count(wide) for wide in "WM"
+    )
+
+
+def table_layout(node: Node) -> Table:
+    """Measure an entity or class; rules separate its groups of rows."""
+    rows: list[list[tuple[str, ...]]]
+    if node.shape == "entity":
+        rows = [
+            [
+                (", ".join(field.keys).upper(), field.name, field.type)
+                for field in node.fields
+            ]
+        ]
+    else:
+        rows = [[(member,) for member in node.attributes]]
+        rows.append([(member,) for member in node.methods])
+    groups = [group for group in rows if group]
+
+    column_x: list[float] = []
+    right = float(TABLE_PADDING)
+    for column in zip(*(row for group in groups for row in group), strict=True):
+        is_key = node.shape == "entity" and not column_x
+        font_size = TABLE_KEY_FONT_SIZE if is_key else TABLE_ROW_FONT_SIZE
+        column_x.append(right)
+        widest = max(_cell_width(cell, font_size) for cell in column)
+        right += widest + _TABLE_COLUMN_GAP if widest else 0
+    rows_width = right - _TABLE_COLUMN_GAP + TABLE_PADDING if column_x else 0
+
+    stereotype = _STEREOTYPES.get(node.shape, "")
+    header_widths = [
+        text_width(node.label, NODE_LABEL_FONT_SIZE),
+        text_width(node.sublabel, NODE_SUBLABEL_FONT_SIZE),
+        text_width(stereotype, NODE_SUBLABEL_FONT_SIZE),
+    ]
+    header_height = 2 * _TABLE_HEADER_PADDING + LABEL_LINE_H
+    header_height += SUBLABEL_LINE_H * (bool(stereotype) + bool(node.sublabel))
+    if node.sources:
+        badge = source_badge_text(node.sources)
+        header_widths.append(text_width(badge, SOURCE_BADGE_FONT_SIZE))
+        header_height += int(SOURCE_BADGE_LINE_H)
+
+    padding = _TABLE_HEADER_PADDING
+    if not groups and header_height < _MIN_HEIGHT:
+        padding += (_MIN_HEIGHT - header_height) // 2
+        header_height = _MIN_HEIGHT
+    row_count = sum(len(group) for group in groups)
+    rule_count = max(len(groups) - 1, 0)
+    return Table(
+        stereotype=stereotype,
+        header_height=header_height,
+        header_padding=padding,
+        groups=groups,
+        column_x=column_x,
+        width=max(_MIN_TABLE_WIDTH, max(header_widths) + 2 * _PADDING_X, rows_width),
+        height=header_height + row_count * TABLE_ROW_H + rule_count * TABLE_RULE_H,
+    )
+
+
+def node_size(
+    node: Node, line_ends: Mapping[str, int], line_spacing: float
+) -> tuple[int, int]:
     """Return a node's size from its text and the line ends on its busiest sides."""
     if node.shape == ICON_SHAPE:
         return NODE_W, node_height(node)
 
     def room(*sides: str) -> float:
         busiest = max(line_ends.get(side, 0) for side in sides)
-        return 2 * PORT_GUTTER + max(busiest - 1, 0) * PORT_MAX_SPACING
+        slack = _TABLE_SHIFT_ROOM if node.shape in TABLE_SHAPES and busiest > 1 else 0
+        return 2 * PORT_GUTTER + max(busiest - 1, 0) * line_spacing + slack
 
     across, down = room("NORTH", "SOUTH"), room("EAST", "WEST")
     if node.shape in MARKER_SHAPES:
         size = _even(max(MARKER_SIZE, across, down))
         return size, size
+    if node.shape in TABLE_SHAPES:
+        table = table_layout(node)
+        return _even(max(table.width, across)), _even(max(table.height, down))
 
     text = shape_text(node)
     if node.shape == "decision":

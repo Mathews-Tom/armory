@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 
 from .diagnostics import SEVERITY_ERROR, Diagnostic
-from .model import ARCHITECTURE, Edge, Node, Spec
+from .model import FLOW_TYPES, Edge, Node, Spec
 
 
 def _finding(
@@ -87,7 +87,7 @@ def _unreachable(spec: Spec) -> list[str]:
 
 def check_flow(spec: Spec) -> list[Diagnostic]:
     """Report flow logic that a reader could not follow from the drawing."""
-    if spec.type == ARCHITECTURE:
+    if spec.type not in FLOW_TYPES:
         return []
     findings: list[Diagnostic] = []
     for node in spec.nodes:
