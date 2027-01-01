@@ -278,7 +278,7 @@ cases:
     assertions:
       # Reads only the `Primary:` line, so other skills can be named elsewhere.
       - type: matches_regex
-        target: '^\W*Primary\W+pr-review(?![\w-])'
+        target: '^[^\w\r\n]*Primary[^\w\r\n]+pr-review(?![\w-])'
         weight: 1.0
     trigger_expected: true
 
@@ -289,7 +289,7 @@ cases:
       - "recommends the plan-review skill as primary"
     assertions:
       - type: matches_regex
-        target: '^\W*Primary\W+plan-review(?![\w-])'
+        target: '^[^\w\r\n]*Primary[^\w\r\n]+plan-review(?![\w-])'
         weight: 1.0
     trigger_expected: true
 
