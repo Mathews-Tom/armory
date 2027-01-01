@@ -10,6 +10,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from math import inf
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -28,6 +29,7 @@ _BROWSERS = (
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 )
+_SVG_TAG = "{http://www.w3.org/2000/svg}svg"
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_END = b"IEND\xaeB`\x82"
 
@@ -45,9 +47,11 @@ def _svg_size(svg_path: Path) -> tuple[float, float]:
     try:
         root = ElementTree.fromstring(svg_path.read_bytes())
         width, height = float(root.get("width", "")), float(root.get("height", ""))
-    except (ElementTree.ParseError, ValueError) as exc:
+    except (ElementTree.ParseError, ValueError, LookupError) as exc:
         raise PreviewError(f"{str(svg_path)!r} is not an SVG with a size") from exc
-    if width <= 0 or height <= 0:
+    if root.tag != _SVG_TAG:
+        raise PreviewError(f"{str(svg_path)!r} is not an SVG")
+    if not (0 < width < inf and 0 < height < inf):
         raise PreviewError(f"{str(svg_path)!r} has no drawable area")
     return width, height
 
@@ -102,7 +106,8 @@ def _run_until_written(command: list[str], png: Path) -> None:
 
 def _with_rsvg(program: str, svg: Path, png: Path, size: tuple[int, int]) -> None:
     width, height = size
-    command = [program, "-w", str(width), "-h", str(height), "-o", str(png), str(svg)]
+    source = str(svg.resolve())
+    command = [program, "-w", str(width), "-h", str(height), "-o", str(png), source]
     _run_until_written(command, png)
 
 
@@ -143,8 +148,20 @@ def _converter() -> tuple[_Converter, str]:
     raise PreviewError("no program here can turn SVG into PNG", missing=True)
 
 
+def _replace(source: Path, target: Path) -> None:
+    """Put a finished file in place at once, so a failed copy leaves the old one."""
+    copy = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    try:
+        shutil.copyfile(source, copy)
+        os.replace(copy, target)
+    finally:
+        copy.unlink(missing_ok=True)
+
+
 def write_preview(svg_path: Path, png_path: Path) -> tuple[int, int, float]:
     """Write the PNG and return its width, height and scale."""
+    if png_path.exists() and png_path.samefile(svg_path):
+        raise OSError(f"the output would overwrite the SVG {str(svg_path)!r}")
     width, height = _svg_size(svg_path)
     scale = min(MAX_SCALE, MAX_SIDE / max(width, height))
     size = (max(round(width * scale), 1), max(round(height * scale), 1))
@@ -155,5 +172,5 @@ def write_preview(svg_path: Path, png_path: Path) -> tuple[int, int, float]:
     ) as stage:
         staged = Path(stage) / "preview.png"
         convert(program, svg_path, staged, size)
-        shutil.copyfile(staged, png_path)
+        _replace(staged, png_path)
     return *size, scale

@@ -59,13 +59,7 @@ def _colors(markup: str) -> set[str]:
 
 @pytest.mark.parametrize("name", THEMES)
 def test_built_in_theme_meets_its_own_contrast_rule(name: str) -> None:
-    low = [
-        pair
-        for pair in theme_pairs(THEMES[name])
-        if contrast(pair[1], pair[3]) < pair[4]
-    ]
-
-    assert low == []
+    assert [pair for pair in theme_pairs(THEMES[name]) if not pair.readable] == []
 
 
 def test_contrast_matches_the_wcag_reference_values() -> None:
@@ -151,6 +145,41 @@ class TestCustomTheme:
         assert not result.ok
         assert {d.code for d in result.errors} == {"theme/low-contrast"}
 
+    @pytest.mark.parametrize(
+        ("theme", "nodes"),
+        [
+            # `control` and `event` lines would be too pale here, but none is drawn.
+            ('{canvas: "#F0F0F0", muted: "#555555"}', "{id: a}, {id: b}"),
+            # Official colours of AWS and GCP services.
+            ("dark", '{id: a, color: "#232F3E"}, {id: b, color: "#FFCA28"}'),
+        ],
+    )
+    def test_readable_diagram_is_not_refused(self, theme: str, nodes: str) -> None:
+        assert (
+            _codes(f"theme: {theme}\nnodes: [{nodes}]\nedges: [{{from: a, to: b}}]")
+            == []
+        )
+
+    def test_white_icon_on_a_white_tile_is_refused(self) -> None:
+        text = 'theme: dark\nnodes: [{id: a, service: database, color: "#F1F5F9"}]'
+
+        assert _codes(text) == ["theme/low-contrast"]
+
+    def test_source_badge_stays_readable_on_any_background(self) -> None:
+        theme = load_spec(
+            'theme: {canvas: "#101418", surface: "#1E293B", header: "#26323F"}\nnodes: [{id: a}]'
+        ).theme
+
+        assert contrast(theme.badge, theme.surface) >= 4.5
+
+    def test_own_zone_color_reaches_every_kind_in_drawio(self) -> None:
+        kinds = ("generic", "region", "security")
+        zones = ", ".join(f"{{id: z-{kind}, kind: {kind}}}" for kind in kinds)
+        nodes = ", ".join(f"{{id: {kind}, zone: z-{kind}}}" for kind in kinds)
+        text = f'theme: {{base: dark, zone: "#FFB020"}}\nzones: [{zones}]\nnodes: [{nodes}]'
+
+        assert _drawio(text).count("strokeColor=#FFB020") == len(kinds)
+
     def test_light_theme_accepts_every_node_color(self) -> None:
         assert _codes(_spec("flowchart", extra=', color: "#FFFFFF"')) == []
 
@@ -165,6 +194,8 @@ class TestCustomTheme:
             ("theme:\n  accent: #FF0000", "", "spec/invalid-theme"),
             ("", ", color: ", "spec/invalid-color"),
             ("", ", color: 123456", "spec/invalid-color"),
+            ("", ", color: red", "spec/invalid-color"),
+            ("", ", color: '#FF00001'", "spec/invalid-color"),
             ("", ", color: 'red\"/><g'", "spec/invalid-color"),
             ("", ", highlight: 1", "spec/invalid-node-boolean"),
         ],
@@ -196,6 +227,13 @@ def test_compare_reports_a_changed_highlight() -> None:
     assert change["changed_fields"] == [
         {"path": "/highlight", "base": False, "head": True}
     ]
+
+
+def test_compare_does_not_report_a_theme_as_a_node_change() -> None:
+    base = "nodes: [{id: a}]"
+    (node,) = compare_specs(load_spec(base), load_spec(f"theme: dark\n{base}"))["nodes"]
+
+    assert node["status"] == ["unchanged"]
 
 
 PNG = b"\x89PNG\r\n\x1a\n...IEND\xaeB`\x82"
@@ -271,6 +309,52 @@ class TestPreview:
         else:
             pytest.fail("the browser's helper is still running")
 
+    def test_svg_is_never_overwritten_with_its_preview(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._converter(tmp_path, "rsvg-convert", "open(png, 'wb').write(PNG)")
+        self._run(tmp_path, monkeypatch)
+        svg = tmp_path / "d.svg"
+        before = svg.read_bytes()
+
+        assert commands.main(["preview", str(svg), "-o", str(svg)]) == 2
+        assert svg.read_bytes() == before
+
+    def test_failed_copy_keeps_the_earlier_preview(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._converter(tmp_path, "rsvg-convert", "open(png, 'wb').write(PNG)")
+        (tmp_path / "d.png").write_bytes(b"earlier")
+
+        def disk_full(source: Path, target: Path) -> None:
+            Path(target).write_bytes(b"half")
+            raise OSError("no space left on device")
+
+        monkeypatch.setattr("engine.preview.shutil.copyfile", disk_full)
+        code, png = self._run(tmp_path, monkeypatch)
+
+        assert code == 2
+        assert png.read_bytes() == b"earlier"
+        assert not list(tmp_path.glob("*.tmp"))
+
+    def test_termination_stops_the_converter(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pid_file = tmp_path / "pid"
+        self._converter(
+            tmp_path,
+            "rsvg-convert",
+            "import os, signal\n"
+            f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+            "os.kill(os.getppid(), signal.SIGTERM)\ntime.sleep(60)",
+        )
+
+        with pytest.raises(SystemExit):
+            self._run(tmp_path, monkeypatch)
+
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid_file.read_text()), 0)
+
     @pytest.mark.parametrize(
         ("converter", "size", "code"),
         [
@@ -278,6 +362,7 @@ class TestPreview:
             ("sys.exit('no fonts')", "400", "preview/failed"),
             ("open(png, 'wb').write(PNG[:9])", "400", "preview/failed"),
             ("open(png, 'wb').write(PNG)", "wide", "preview/failed"),
+            ("open(png, 'wb').write(PNG)", "inf", "preview/failed"),
         ],
     )
     def test_failure_is_reported_and_writes_nothing(

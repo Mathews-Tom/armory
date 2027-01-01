@@ -400,7 +400,7 @@ Every finding is a coded diagnostic carrying `code`, `severity`, `message`, `sub
 |---|---|---|
 | 0 | `validate` completed with no error findings, or `deliver` atomically committed a validated SVG bundle | Hand off the receipt and requested artifacts; any warnings are deliberate, explainable tradeoffs |
 | 1 | A blocking finding or operational delivery failure | Apply a diagnostic's `supported_fixes`, or correct the output path or filesystem permissions |
-| 2 | Usage error — missing subcommand, unreadable spec path, unknown flag or profile value | Correct the command |
+| 2 | Usage error — missing subcommand, unreadable spec path, unknown flag or profile value, or a `preview` path that cannot be read or written | Correct the command |
 
 `--json` prints the receipt and nothing else on stdout. It contains `input` and primary-SVG `artifact` SHA-256/byte records, `output.written`, `validation.checks_passed`/`checks_total`, quality, composition status, severity counts, and diagnostics. When `--emit drawio` is present, `artifacts` lists every committed output with its path, SHA-256, and byte count. `--quality showcase` raises `composition/*` route-geometry findings to errors; the default `standard` keeps them as warnings.
 
@@ -415,6 +415,7 @@ Every finding is a coded diagnostic carrying `code`, `severity`, `message`, `sub
 | `theme/low-contrast` | A `dark` or custom theme, or a node color on it, is too close to its background to read (blocking) | Move that color away from the background, or use a built-in theme |
 | `theme/too-many-highlights` | More than two nodes are highlighted (warning) | Keep `highlight` on the nodes the diagram is about |
 | `preview/no-converter`, `preview/failed` | No program here can turn the SVG into a PNG, or it failed | Install librsvg (`rsvg-convert`) or Chrome, or open the SVG directly |
+| `usage/preview-path` | `preview` cannot read the SVG or write the PNG, or both are the same file | Correct the path |
 | `sequence/reply-without-call` | A `reply` has no open `call` from the participant it goes to (blocking) | Add the call, or send the message as `call` or `async` |
 | `sequence/unlabelled-section`, `sequence/duplicate-section` | A section of an `alt`, `opt` or `loop` has no condition, or two sections of an `alt` share one (blocking) | Set each section's `label` to its own condition |
 | `flow/into-start`, `flow/out-of-end` | A connection enters a `start` or leaves an `end` (blocking) | Connect the neighbouring state instead |

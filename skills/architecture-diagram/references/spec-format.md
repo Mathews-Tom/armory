@@ -43,9 +43,15 @@ theme:
 | `zone` | Zone outline and title |
 | `accent` | Highlighted nodes |
 
-Colors are `#RGB` or `#RRGGBB`, always in quotes: YAML reads an unquoted `#` as a comment. The colors of the other connection types and the font come from the base theme.
+Colors here and in a node's `color` are `#RGB` or `#RRGGBB`, always in quotes: YAML reads an unquoted `#` as a comment. The colors of the other connection types and the font come from the base theme. In draw.io, a `zone` color replaces the separate colors of region and security zones.
 
-With any theme but `light`, `theme/low-contrast` blocks delivery when text has a contrast below 4.5 with its background, or a line, outline or node color below 3.
+With any theme but `light`, `theme/low-contrast` blocks delivery when a color the diagram uses is too close to its background:
+
+| Contrast | Needed by |
+|---|---|
+| 4.5 | `text`; `muted` and source badges on `canvas` and `surface` |
+| 3 | Connections and their labels, zones, outlines and key names, `accent`, and `muted` and source badges on a table header or highlight |
+| 1.4 | The white icon or initial on its tile, so every color in the service tables passes |
 
 `highlight: true` draws a node in the accent color: a ring around an icon, or a colored outline and tint for any other shape. It changes no sizes or positions. More than two highlights is a `theme/too-many-highlights` warning.
 
@@ -277,6 +283,8 @@ In a class or sequence diagram, `type` takes the values under Class diagrams or 
 
 Run `python3 -m engine compare base.yaml head.yaml` to emit a deterministic JSON receipt. It matches nodes by their authored `id` and edges by their authored `id`; rendering hashes, generated geometry, labels-as-identifiers, and endpoint-pair matching never participate.
 Each node or edge is `added`, `removed`, `unchanged`, or has one or more statuses from disjoint authored field groups: node semantic fields produce `changed`, node `zone` produces `moved`, edge semantic fields (`label`, `type`, `from_count`, `to_count`, `block`) produce `changed`, and edge endpoints (`from`, `to`) produce `rerouted`. In a sequence diagram, `block` names the blocks around a message, as in `alt [paid] > loop [retry]`, and a message that moved up or down is `reordered`, with the message before it in each specification under `/after` when the two differ. `changed_fields` records the exact JSON-pointer paths and before/after authored values.
+
+The theme, like `title` and `direction`, is not compared, and a new theme changes no node that leaves `color` out.
 
 Every receipt includes this limitation: `Authored specification only; no runtime impact, causality, risk, or merge safety is inferred.`
 

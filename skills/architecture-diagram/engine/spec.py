@@ -686,24 +686,24 @@ def _entries(data: dict[str, Any], name: str) -> list[dict[str, Any]]:
     return entries
 
 
-# Whatever SVG reads as a colour, without characters that could end the attribute.
-_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3,4}){1,2}|[a-zA-Z]+(?:\([0-9.,%/ ]+\))?")
-_QUOTE_COLOR = 'quote it, as in `"#8C4FFF"`: YAML reads an unquoted `#` as a comment'
+_QUOTE_COLOR = (
+    'write it as `"#8C4FFF"`, with the quotes: YAML reads an unquoted `#` as a comment'
+)
 
 
 def _parse_color(raw: dict[str, Any], theme: Theme) -> str:
     if "color" not in raw:
         return theme.node
     color = raw["color"]
-    if not isinstance(color, str) or not _COLOR.fullmatch(color):
+    if not is_hex(color):
         raise _spec_error(
             "spec/invalid-color",
-            f"node {raw['id']!r} has color {color!r}",
+            f"node {raw['id']!r} has color {color!r}, not #RRGGBB",
             subject={"node": raw["id"]},
             evidence={"color": color},
             supported_fixes=(_QUOTE_COLOR, "drop `color` to use the theme's own"),
         )
-    return color
+    return str(color)
 
 
 def _parse_theme(data: dict[str, Any]) -> Theme:

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -258,6 +259,8 @@ def _compare(
 
 def _preview(svg_path: Path, png_path: Path) -> int:
     """Write a PNG of the drawing; its size tells how much it was scaled."""
+    # Turned into an exit, a timeout's SIGTERM still stops the converter.
+    previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(EXIT_FAILURE))
     try:
         width, height, scale = write_preview(svg_path, png_path)
     except OSError as exc:
@@ -270,6 +273,8 @@ def _preview(svg_path: Path, png_path: Path) -> int:
             fix = "install librsvg (`rsvg-convert`) or Chrome, or open the SVG directly"
             print(f"  fix: {fix}", file=sys.stderr)
         return EXIT_FAILURE
+    finally:
+        signal.signal(signal.SIGTERM, previous)
     print(f"wrote {png_path} ({width}x{height}, {scale:.2g}x)")
     return EXIT_OK
 

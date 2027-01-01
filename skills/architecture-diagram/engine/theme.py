@@ -158,14 +158,17 @@ def customised(base: Theme, colors: Mapping[str, str]) -> Theme:
     if "text" in colors:
         fields["detail"] = colors["text"]
     theme = replace(base, **fields)
-    outlines = {kind: stroke for kind, (_, stroke) in base.zone_kinds.items()}
-    if "zone" in colors:
-        outlines["generic"] = colors["zone"]
+    backgrounds = (theme.canvas, theme.surface, theme.header)
+    zone = colors.get("zone")
     return replace(
         theme,
+        badge=max(
+            (LIGHT.badge, DARK.badge),
+            key=lambda badge: min(contrast(badge, color) for color in backgrounds),
+        ),
         lines={**base.lines, "default": colors.get("line", base.lines["default"])},
         zone_kinds={
-            kind: (mix(theme.canvas, stroke, _ZONE_TINT), stroke)
-            for kind, stroke in outlines.items()
+            kind: (mix(theme.canvas, zone or stroke, _ZONE_TINT), zone or stroke)
+            for kind, (_, stroke) in base.zone_kinds.items()
         },
     )
