@@ -9,6 +9,7 @@ type: architecture | flowchart | state | erd | class | sequence   # optional, de
 title: string              # optional; omit for no title bar
 direction: LR | TB         # optional, default LR (TB when type is flowchart or class); an error when type is sequence
 provider: aws | azure | gcp | generic   # optional, default generic — sets the default for nodes that omit their own provider
+theme: light | dark         # optional, default light; or a mapping, see Themes
 profile: deployment-ownership            # optional; opt-in deployment validation
 sources: [...]              # optional authored source declarations
 zones: [...]                # optional
@@ -19,6 +20,34 @@ edges: [...]                 # optional
 `direction` controls the layout axis: `LR` ranks flow left-to-right (use for request/data-flow diagrams — most architecture diagrams), `TB` ranks flow top-to-bottom (use for hierarchical or layered diagrams — network topology, layered architectures).
 
 Text fields are read as written: `label: yes`, `label: 404` and `id: 1` stay text. Quote a label inside `{...}` when it contains `?`, `:`, `,`, `#` or brackets, as in `{id: paid, label: "Paid in full?"}`. Text that breaks the YAML is a `spec/invalid-yaml` error.
+
+### Themes
+
+`theme: dark` draws every diagram type, and its draw.io companion, on a dark background. To use your own colors, give a mapping:
+
+```yaml
+theme:
+  base: dark              # light (default) or dark; supplies the colors you leave out
+  canvas: "#101418"
+  accent: "#FFB020"
+```
+
+| Color | Used for |
+|---|---|
+| `canvas` | Background |
+| `surface` | Inside of shapes and tables |
+| `header` | Table headers and block names |
+| `text`, `muted` | Names and rows; second lines, field types and block frames |
+| `node` | Nodes without their own `color` |
+| `line` | `default` connections, and every line of an erd, class or sequence diagram |
+| `zone` | Zone outline and title |
+| `accent` | Highlighted nodes |
+
+Colors are `#RGB` or `#RRGGBB`, always in quotes: YAML reads an unquoted `#` as a comment. The colors of the other connection types and the font come from the base theme.
+
+With any theme but `light`, `theme/low-contrast` blocks delivery when text has a contrast below 4.5 with its background, or a line, outline or node color below 3.
+
+`highlight: true` draws a node in the accent color: a ring around an icon, or a colored outline and tint for any other shape. It changes no sizes or positions. More than two highlights is a `theme/too-many-highlights` warning.
 
 ### Diagram types
 
@@ -44,7 +73,7 @@ Text fields are read as written: `label: yes`, `label: 404` and `id: 1` stay tex
 | `sequence` | `participant` | Rectangle above a lifeline | A service, component or system that exchanges messages |
 | | `actor` | Stick figure above a lifeline | A person |
 
-Flowchart and state nodes and sequence participants grow to fit their `label` and `sublabel`, which wrap between words. Entities and classes grow to fit their longest row. `color` sets the outline. Only architecture nodes have an icon, so `service` is an error elsewhere, as are `label`, `sublabel` and `sources` on `start`, `end` and `choice`. `profile` applies to architecture diagrams only.
+Flowchart and state nodes and sequence participants grow to fit their `label` and `sublabel`, which wrap between words. Entities and classes grow to fit their longest row. `color` sets the outline unless the node is highlighted. Only architecture nodes have an icon, so `service` is an error elsewhere, as are `label`, `sublabel` and `sources` on `start`, `end` and `choice`. `profile` applies to architecture diagrams only.
 
 Zones group steps, states, tables, classes or participants, for example by team, database schema or package. A connection always joins two nodes, never a zone.
 
@@ -147,7 +176,7 @@ The edge `type` says who waits:
 | `reply` | The answer to an earlier `call` | Dashed, open arrow |
 | `async` | The sender carries on | Open arrow |
 
-A participant is drawn as active, with a bar on its lifeline, from a `call` to its `reply`. A call without a reply draws no bar.
+A participant is drawn as active, with a bar on its lifeline, from a `call` to its `reply`. A call without a reply draws no bar, and neither does a call to itself.
 
 A `block` takes the place of a message and frames the messages inside it:
 
@@ -198,7 +227,8 @@ nodes:
     service: string        # optional, architecture only, icon cache slug
     provider: string        # optional, overrides the top-level provider for this node
     zone: string             # optional, id of the zone this node belongs to
-    color: "#RRGGBB"          # optional, defaults to "#3A3A3A", the icon square's fill
+    color: "#RRGGBB"          # optional, defaults to the theme's node color: the icon square's fill, or the outline
+    highlight: boolean        # optional, default false; draws the node in the theme's accent color
     owner: string             # required for non-external nodes under deployment-ownership
     external: boolean         # optional, default false; external nodes do not require owner
     storage: boolean          # optional, default false; true requires a security zone under deployment-ownership

@@ -1,5 +1,14 @@
 # Changelog — Architecture Diagram
 
+## 3.4.0
+
+- New `theme`: `light`, `dark`, or a base with your own colors, for every diagram type and its draw.io companion. Diagrams without `theme` look the same as before.
+- New `highlight: true` on a node draws it in the accent color without moving anything.
+- New `preview` command turns a delivered SVG into a PNG, and the workflow now has the agent look at it before handing the diagram over.
+- New blocking `theme/low-contrast` finding for dark and custom themes, and a `theme/too-many-highlights` warning past two.
+- A blank or malformed node `color` reports `spec/invalid-color`. An unquoted `color: #8C4FFF`, which YAML reads as blank, used to drop the outline or icon tile.
+- `compare` reports a changed `highlight`.
+
 ## 3.3.0
 
 - New `type: sequence`: participants and actors exchange `call`, `reply` and `async` messages down the page. A participant is drawn as active from a call to its reply.

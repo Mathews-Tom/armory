@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .theme import LIGHT, Theme
+
 ARCHITECTURE = "architecture"
 SEQUENCE = "sequence"
 ICON_SHAPE = "icon"
@@ -69,7 +71,7 @@ class Node:
     service: str | None = None
     sublabel: str = ""
     zone: str | None = None
-    color: str = "#3A3A3A"
+    color: str = LIGHT.node
     provider: str = "generic"
     owner: str | None = None
     external: bool = False
@@ -79,6 +81,7 @@ class Node:
     fields: tuple[Field, ...] = ()
     attributes: tuple[str, ...] = ()
     methods: tuple[str, ...] = ()
+    highlight: bool = False
 
 
 @dataclass
@@ -133,3 +136,4 @@ class Spec:
     sources: list[SourceReference] = field(default_factory=list)
     type: str = ARCHITECTURE
     steps: tuple[Step, ...] = ()
+    theme: Theme = LIGHT

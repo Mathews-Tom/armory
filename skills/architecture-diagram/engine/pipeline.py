@@ -31,6 +31,7 @@ from .relation_checks import check_relations
 from .routing import RoutedEdge
 from .sequence import SequenceParts, compute_sequence_layout
 from .sequence_checks import check_sequence
+from .theme_checks import check_theme
 from .svg import check_editability, emit_svg
 
 
@@ -75,6 +76,7 @@ def render(
     diagnostics += check_flow(spec)
     diagnostics += check_relations(spec)
     diagnostics += check_sequence(spec)
+    diagnostics += check_theme(spec)
     sequence = None
     if spec.type == SEQUENCE:
         layout, sequence = compute_sequence_layout(spec)

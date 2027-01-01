@@ -51,7 +51,8 @@ from .shapes import (
     table_layout,
     terminal_radius,
 )
-from .svg import EDGE_COLORS, FRAME_COLOR, TABLE_HEADER_COLOR
+from .svg import RING_W, TILE_INSET, icon_tile_svg
+from .theme import LIGHT, Theme
 
 _MXFILE_ID = "architecture-diagram"
 _ROOT_ID = "0"
@@ -121,25 +122,29 @@ def _relative_box(box: Box, parent: Box | None) -> Box:
     return Box(box.x - parent.x, box.y - parent.y, box.w, box.h)
 
 
-def _inline_icon_uri(color: str, view_box: str, body: str) -> str:
+def _inset(box: Box, by: float) -> Box:
+    return Box(box.x + by, box.y + by, box.w - 2 * by, box.h - 2 * by)
+
+
+def _inline_icon_uri(node: Node, view_box: str, body: str, theme: Theme) -> str:
     """Embed a resolved icon on its colored tile, without any remote reference."""
     inner = ICON - 2 * ICON_INSET
+    tile = (
+        icon_tile_svg(node, 0, 0, theme)
+        if node.highlight
+        else f'<rect width="{ICON}" height="{ICON}" rx="{ICON_RADIUS}" fill="{node.color}"/>'
+    )
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {ICON} {ICON}">'
-        f'<rect width="{ICON}" height="{ICON}" rx="{ICON_RADIUS}" fill="{color}"/>'
+        f"{tile}"
         f'<svg x="{ICON_INSET}" y="{ICON_INSET}" width="{inner}" height="{inner}" '
-        f'viewBox="{view_box}" color="#FFFFFF">{body}</svg></svg>'
+        f'viewBox="{view_box}" color="{theme.icon}">{body}</svg></svg>'
     )
     return f"data:image/svg+xml,{quote(svg, safe='')}"
 
 
-def _zone_style(zone: Zone) -> str:
-    colors = {
-        "generic": ("#F5F3FF", "#7C3AED"),
-        "region": ("#EFF6FF", "#2563EB"),
-        "security": ("#ECFDF5", "#059669"),
-    }
-    fill, stroke = colors[zone.kind]
+def _zone_style(zone: Zone, theme: Theme) -> str:
+    fill, stroke = theme.zone_kinds[zone.kind]
     return (
         f"swimlane;startSize={ZONE_LABEL_H};align=left;spacingLeft=8;collapsible=0;"
         "rounded=1;absoluteArcSize=1;arcSize=16;html=1;"
@@ -147,12 +152,12 @@ def _zone_style(zone: Zone) -> str:
     )
 
 
-def _icon_style(node: Node, icon_uri: str | None) -> str:
+def _icon_style(node: Node, icon_uri: str | None, theme: Theme) -> str:
     if icon_uri is None:
         return (
             f"rounded=1;absoluteArcSize=1;arcSize={2 * ICON_RADIUS};html=1;"
             f"fillColor={node.color};strokeColor=none;"
-            "fontColor=#FFFFFF;fontSize=22;fontStyle=1;"
+            f"fontColor={theme.icon};fontSize=22;fontStyle=1;"
         )
     return f"shape=image;imageAspect=0;html=1;image={icon_uri};"
 
@@ -162,7 +167,7 @@ def _text_style(color: str, *, bold: bool = False) -> str:
     return f"text;html=1;align=center;verticalAlign=middle;{weight}fontColor={color};"
 
 
-def _shape_style(node: Node, box: Box) -> str:
+def _shape_style(node: Node, box: Box, theme: Theme) -> str:
     """Return the native draw.io shape, so it stays editable as that shape."""
     # draw.io reads an absolute arcSize as the corner diameter.
     rounded = "rounded=1;absoluteArcSize=1;arcSize="
@@ -177,36 +182,44 @@ def _shape_style(node: Node, box: Box) -> str:
         "start": "ellipse;aspect=fixed;",
         "end": "shape=endState;perimeter=ellipsePerimeter;aspect=fixed;",
     }[node.shape]
-    fill = node.color if node.shape in ("start", "end") else "#FFFFFF"
+    paint = theme.paint(node.color, node.highlight)
+    fill = paint.stroke if node.shape in ("start", "end") else paint.fill
     return (
         f"{outline}whiteSpace=wrap;html=1;fillColor={fill};"
-        f"strokeColor={node.color};fontColor=#1F2937;"
+        f"strokeColor={paint.stroke};{_width_style(node, theme)}fontColor={theme.text};"
     )
 
 
-def _small_text(text: str) -> str:
+def _width_style(node: Node, theme: Theme) -> str:
+    """Thicken a highlighted outline; others keep draw.io's own width."""
+    if not node.highlight:
+        return ""
+    return f"strokeWidth={theme.paint(node.color, True).width:g};"
+
+
+def _small_text(text: str, theme: Theme) -> str:
     return (
-        f'<font color="#6B7280" style="font-size: {NODE_SUBLABEL_FONT_SIZE:g}px">'
+        f'<font color="{theme.muted}" style="font-size: {NODE_SUBLABEL_FONT_SIZE:g}px">'
         f"{_html_text(text)}</font>"
     )
 
 
-def _badge_text(source_ids: tuple[str, ...]) -> str:
+def _badge_text(source_ids: tuple[str, ...], theme: Theme) -> str:
     return (
-        f'<font color="#047857" style="font-size: {SOURCE_BADGE_FONT_SIZE:g}px">'
+        f'<font color="{theme.badge}" style="font-size: {SOURCE_BADGE_FONT_SIZE:g}px">'
         f"<b>{source_badge_text(source_ids)}</b></font>"
     )
 
 
-def _shape_value(node: Node, *, source_badges: bool) -> str:
+def _shape_value(node: Node, theme: Theme, *, source_badges: bool) -> str:
     if node.shape in MARKER_SHAPES:
         return ""
     # The computed line breaks keep text inside slanted and round outlines.
     text = shape_text(node)
     lines = [f"<b>{_html_text(line)}</b>" for line in text.label]
-    lines += [_small_text(line) for line in text.sublabel]
+    lines += [_small_text(line, theme) for line in text.sublabel]
     if source_badges and node.sources:
-        lines.append(_badge_text(node.sources))
+        lines.append(_badge_text(node.sources, theme))
     return "<br>".join(lines)
 
 
@@ -217,25 +230,28 @@ def _append_table(
     parent_id: str,
     parent: Box | None,
     badge: bool,
+    theme: Theme,
 ) -> None:
     """Add an entity or class as draw.io's own list container with a cell per row."""
     table = table_layout(node)
+    paint = theme.paint(node.color, node.highlight)
     node_id = _cell_id("node", node.id)
     name = f"<b>{_html_text(node.label)}</b>"
     lines = [f"<i>{name}</i>" if node.shape == "abstract" else name]
     if table.stereotype:
-        lines.insert(0, _small_text(table.stereotype))
+        lines.insert(0, _small_text(table.stereotype, theme))
     if node.sublabel:
-        lines.append(_small_text(node.sublabel))
+        lines.append(_small_text(node.sublabel, theme))
     if badge and node.sources:
-        lines.append(_badge_text(node.sources))
+        lines.append(_badge_text(node.sources, theme))
     container = _cell(
         node_id,
         "<br>".join(lines),
         "swimlane;html=1;fontStyle=0;childLayout=stackLayout;horizontal=1;"
         "horizontalStack=0;resizeParent=1;resizeParentMax=0;collapsible=0;"
-        f"marginBottom=0;startSize={table.header_height};fillColor={TABLE_HEADER_COLOR};"
-        f"swimlaneFillColor=#FFFFFF;strokeColor={node.color};fontColor=#1F2937;",
+        f"marginBottom=0;startSize={table.header_height};fillColor={paint.header};"
+        f"swimlaneFillColor={theme.surface};strokeColor={paint.stroke};"
+        f"{_width_style(node, theme)}fontColor={theme.text};",
         parent_id,
         vertex=True,
     )
@@ -248,7 +264,7 @@ def _append_table(
             rule = _cell(
                 f"{_cell_id('rule', node.id)}-{group_index}",
                 "",
-                f"line;strokeWidth=1;fillColor=none;html=1;strokeColor={node.color};",
+                f"line;strokeWidth=1;fillColor=none;html=1;strokeColor={paint.stroke};",
                 node_id,
                 vertex=True,
             )
@@ -258,9 +274,9 @@ def _append_table(
         for row in group:
             row_cell = _cell(
                 f"{_cell_id('row', node.id)}-{row_index}",
-                _row_value(node, row),
+                _row_value(node, row, theme),
                 f"text;html=1;align=left;verticalAlign=middle;spacingLeft={TABLE_PADDING - 2};"
-                f"fontSize={TABLE_ROW_FONT_SIZE:g};fontColor=#1F2937;strokeColor=none;"
+                f"fontSize={TABLE_ROW_FONT_SIZE:g};fontColor={theme.text};strokeColor=none;"
                 "fillColor=none;",
                 node_id,
                 vertex=True,
@@ -271,14 +287,14 @@ def _append_table(
             row_index += 1
 
 
-def _row_value(node: Node, row: tuple[str, ...]) -> str:
+def _row_value(node: Node, row: tuple[str, ...], theme: Theme) -> str:
     if node.shape != "entity":
         return _html_text(row[0])
     keys, name, column_type = (_html_text(cell) for cell in row)
     parts = [f"<b>{keys}</b>"] if keys else []
     parts.append(name)
     if column_type:
-        parts.append(f'<font color="#6B7280">{column_type}</font>')
+        parts.append(f'<font color="{theme.muted}">{column_type}</font>')
     return "&nbsp;&nbsp;".join(parts)
 
 
@@ -302,13 +318,15 @@ def _append_participant(
     parent_id: str,
     parent: Box | None,
     badge: bool,
+    theme: Theme,
 ) -> None:
     """Add a participant as draw.io's own lifeline, with its activation bars."""
     assert result.sequence is not None
     node_id = _cell_id("node", node.id)
     head = result.node_boxes[node.id]
     actor = node.shape == "actor"
-    text = _shape_value(node, source_badges=badge)
+    text = _shape_value(node, theme, source_badges=badge)
+    paint = theme.paint(node.color, node.highlight)
     figure = "participant=umlActor;" if actor else ""
     lifeline = _cell(
         node_id,
@@ -316,19 +334,20 @@ def _append_participant(
         f"shape=umlLifeline;perimeter=lifelinePerimeter;{figure}"
         f"size={_number(ACTOR_FIGURE_H if actor else head.h)};whiteSpace=wrap;html=1;"
         "container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;"
-        f"portConstraint=eastwest;fillColor=#FFFFFF;strokeColor={node.color};"
-        "fontColor=#1F2937;",
+        f"portConstraint=eastwest;fillColor={paint.fill};strokeColor={paint.stroke};"
+        f"fontColor={theme.text};",
         parent_id,
         vertex=True,
     )
     _geometry(lifeline, _relative_box(cell_box, parent))
     root.append(lifeline)
     if actor:
+        name_fill = "#FFFFFF" if theme == LIGHT else theme.canvas
         # The lifeline starts at the figure's feet, so the name covers its top.
         name = _cell(
             _cell_id("label", node.id),
             text,
-            f"{_text_style('#1F2937')}fillColor=#FFFFFF;",
+            f"{_text_style(theme.text)}fillColor={name_fill};",
             node_id,
             vertex=True,
         )
@@ -342,7 +361,7 @@ def _append_participant(
             "",
             "html=1;points=[];perimeter=orthogonalPerimeter;outlineConnect=0;"
             "targetShapes=umlLifeline;portConstraint=eastwest;"
-            f"fillColor=#FFFFFF;strokeColor={node.color};",
+            f"fillColor={theme.surface};strokeColor={paint.stroke};",
             node_id,
             vertex=True,
         )
@@ -350,15 +369,17 @@ def _append_participant(
         root.append(cell)
 
 
-def _append_frame(root: ElementTree.Element, frame: Frame, number: int) -> None:
+def _append_frame(
+    root: ElementTree.Element, frame: Frame, number: int, theme: Theme
+) -> None:
     """Add a block as draw.io's own frame, holding its conditions and dividers."""
     frame_id = _cell_id("block", str(number))
     cell = _cell(
         frame_id,
         f"<b>{frame.kind}</b>",
         "shape=umlFrame;whiteSpace=wrap;html=1;pointerEvents=0;"
-        f"width={FRAME_TAB_W:g};height={FRAME_TAB_H:g};fillColor={TABLE_HEADER_COLOR};"
-        f"strokeColor={FRAME_COLOR};fontColor=#1F2937;fontSize={EDGE_LABEL_FONT_SIZE:g};",
+        f"width={FRAME_TAB_W:g};height={FRAME_TAB_H:g};fillColor={theme.header};"
+        f"strokeColor={theme.muted};fontColor={theme.text};fontSize={EDGE_LABEL_FONT_SIZE:g};",
         _DEFAULT_PARENT_ID,
         vertex=True,
     )
@@ -369,7 +390,7 @@ def _append_frame(root: ElementTree.Element, frame: Frame, number: int) -> None:
             divider = _cell(
                 f"{frame_id}-divider-{index}",
                 "",
-                f"line;strokeWidth=1;dashed=1;html=1;strokeColor={FRAME_COLOR};",
+                f"line;strokeWidth=1;dashed=1;html=1;strokeColor={theme.muted};",
                 frame_id,
                 vertex=True,
             )
@@ -381,7 +402,7 @@ def _append_frame(root: ElementTree.Element, frame: Frame, number: int) -> None:
             f"{frame_id}-condition-{index}",
             "<br>".join(_html_text(line) for line in section.lines),
             "text;html=1;align=left;verticalAlign=middle;spacing=0;"
-            f"fontSize={EDGE_LABEL_FONT_SIZE:g};fontColor=#374151;",
+            f"fontSize={EDGE_LABEL_FONT_SIZE:g};fontColor={theme.detail};",
             frame_id,
             vertex=True,
         )
@@ -394,6 +415,7 @@ def _append_node(
     node: Node,
     result: RenderResult,
     cells: dict[str, Box],
+    theme: Theme,
     *,
     source_badges: bool,
 ) -> None:
@@ -411,17 +433,20 @@ def _append_node(
             parent_id,
             parent_box,
             source_badges,
+            theme,
         )
         return
     if node.shape in TABLE_SHAPES:
-        _append_table(root, node, node_box, parent_id, parent_box, source_badges)
+        _append_table(root, node, node_box, parent_id, parent_box, source_badges, theme)
         return
     node_id = _cell_id("node", node.id)
     drawn_as_shape = node.shape != ICON_SHAPE
     node_cell = _cell(
         node_id,
-        _shape_value(node, source_badges=source_badges) if drawn_as_shape else "",
-        _shape_style(node, node_box)
+        _shape_value(node, theme, source_badges=source_badges)
+        if drawn_as_shape
+        else "",
+        _shape_style(node, node_box, theme)
         if drawn_as_shape
         else "html=1;fillColor=none;strokeColor=none;",
         parent_id,
@@ -432,33 +457,40 @@ def _append_node(
     if drawn_as_shape:
         return
 
-    visible_icon = icon_box(node_box)
+    visible_icon = _relative_box(icon_box(node_box), node_box)
     icon = result.icons[node.id]
     icon_uri = (
-        None if icon is None else _inline_icon_uri(node.color, icon.view_box, icon.body)
+        None
+        if icon is None
+        else _inline_icon_uri(node, icon.view_box, icon.body, theme)
     )
     icon_cell = _cell(
         _cell_id("icon", node.id),
         "" if icon_uri else _html_text(node.label[:1].upper() or "?"),
-        _icon_style(node, icon_uri),
+        _icon_style(node, icon_uri, theme),
         node_id,
         vertex=True,
     )
-    _geometry(
-        icon_cell,
-        Box(
-            visible_icon.x - node_box.x,
-            visible_icon.y - node_box.y,
-            visible_icon.w,
-            visible_icon.h,
-        ),
-    )
+    if node.highlight and icon_uri is None:
+        # An image carries its own ring; this tile is a shape with text.
+        ring = _cell(
+            _cell_id("highlight", node.id),
+            "",
+            f"rounded=1;absoluteArcSize=1;arcSize={2 * ICON_RADIUS};html=1;"
+            f"fillColor=none;strokeColor={theme.accent};strokeWidth={RING_W:g};",
+            node_id,
+            vertex=True,
+        )
+        _geometry(ring, _inset(visible_icon, RING_W / 2))
+        root.append(ring)
+        visible_icon = _inset(visible_icon, TILE_INSET)
+    _geometry(icon_cell, visible_icon)
     root.append(icon_cell)
 
     label_cell = _cell(
         _cell_id("label", node.id),
         _html_text(node.label),
-        _text_style("#1F2937", bold=True),
+        _text_style(theme.text, bold=True),
         node_id,
         vertex=True,
     )
@@ -469,7 +501,7 @@ def _append_node(
         sublabel_cell = _cell(
             _cell_id("sublabel", node.id),
             _html_text(node.sublabel),
-            _text_style("#6B7280"),
+            _text_style(theme.muted),
             node_id,
             vertex=True,
         )
@@ -480,7 +512,7 @@ def _append_node(
         badge_cell = _cell(
             _cell_id("source-badge-node", node.id),
             f"VERIFIED SRC {len(node.sources)}",
-            _text_style("#047857", bold=True),
+            _text_style(theme.badge, bold=True),
             node_id,
             vertex=True,
         )
@@ -614,6 +646,7 @@ def _append_edge(
     edge_index: int,
     result: RenderResult,
     cells: dict[str, Box],
+    theme: Theme,
     *,
     source_badges: bool,
 ) -> None:
@@ -621,7 +654,7 @@ def _append_edge(
     edge = routed.edge
     semantic_id = edge.id or f"{edge.src}-to-{edge.dst}"
     edge_id = f"{_cell_id('edge', semantic_id)}-{edge_index}"
-    color = EDGE_COLORS.get(edge.type, EDGE_COLORS["default"])
+    color = theme.line(edge.type)
     dash = "dashed=1;" if edge.type in DASHED_LINES else ""
     if result.sequence is not None:
         line, attachment = "none", _message_style(cells, routed)
@@ -687,7 +720,7 @@ def _append_edge(
             edge_id,
             path,
             Box(text.x, top, badge_w, SOURCE_BADGE_FONT_SIZE),
-            f"fontSize={SOURCE_BADGE_FONT_SIZE:g};fontColor=#047857;fontStyle=1;",
+            f"fontSize={SOURCE_BADGE_FONT_SIZE:g};fontColor={theme.badge};fontStyle=1;",
         )
 
 
@@ -722,6 +755,8 @@ def emit_drawio(
             "shadow": "0",
         },
     )
+    if spec.theme != LIGHT:
+        model.set("background", spec.theme.canvas)
     root = ElementTree.SubElement(model, "root")
     root.append(ElementTree.Element("mxCell", {"id": _ROOT_ID}))
     root.append(
@@ -745,7 +780,7 @@ def emit_drawio(
         zone_cell = _cell(
             _cell_id("zone", zone.id),
             _html_text(zone.label),
-            _zone_style(zone),
+            _zone_style(zone, spec.theme),
             parent_id,
             vertex=True,
         )
@@ -755,12 +790,14 @@ def emit_drawio(
     for number, frame in enumerate(
         result.sequence.frames if result.sequence else (), 1
     ):
-        _append_frame(root, frame, number)
+        _append_frame(root, frame, number, spec.theme)
     cells = _cell_boxes(spec, result)
     for node in spec.nodes:
-        _append_node(root, node, result, cells, source_badges=source_badges)
+        _append_node(root, node, result, cells, spec.theme, source_badges=source_badges)
     for edge_index in range(len(result.routed_edges)):
-        _append_edge(root, edge_index, result, cells, source_badges=source_badges)
+        _append_edge(
+            root, edge_index, result, cells, spec.theme, source_badges=source_badges
+        )
 
     ElementTree.indent(mxfile, space="  ")
     xml = ElementTree.tostring(mxfile, encoding="unicode", short_empty_elements=True)

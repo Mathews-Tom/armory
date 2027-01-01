@@ -23,6 +23,7 @@ _NODE_SEMANTIC_FIELDS = (
     "owner",
     "external",
     "storage",
+    "highlight",
 )
 _NODE_SCOPE_FIELDS = ("zone",)
 _EDGE_SEMANTIC_FIELDS = ("label", "type", "from_count", "to_count", "block")
@@ -63,6 +64,7 @@ def _canonical_nodes(spec: Spec) -> dict[str, dict[str, object]]:
             "owner": node.owner,
             "external": node.external,
             "storage": node.storage,
+            "highlight": node.highlight,
             "zone": node.zone,
         }
     return nodes

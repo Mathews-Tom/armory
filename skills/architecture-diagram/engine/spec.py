@@ -30,6 +30,7 @@ from .model import (
     Step,
     Zone,
 )
+from .theme import THEME_COLORS, THEMES, Theme, customised, is_hex
 
 
 class SpecError(ValueError):
@@ -685,6 +686,60 @@ def _entries(data: dict[str, Any], name: str) -> list[dict[str, Any]]:
     return entries
 
 
+# Whatever SVG reads as a colour, without characters that could end the attribute.
+_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3,4}){1,2}|[a-zA-Z]+(?:\([0-9.,%/ ]+\))?")
+_QUOTE_COLOR = 'quote it, as in `"#8C4FFF"`: YAML reads an unquoted `#` as a comment'
+
+
+def _parse_color(raw: dict[str, Any], theme: Theme) -> str:
+    if "color" not in raw:
+        return theme.node
+    color = raw["color"]
+    if not isinstance(color, str) or not _COLOR.fullmatch(color):
+        raise _spec_error(
+            "spec/invalid-color",
+            f"node {raw['id']!r} has color {color!r}",
+            subject={"node": raw["id"]},
+            evidence={"color": color},
+            supported_fixes=(_QUOTE_COLOR, "drop `color` to use the theme's own"),
+        )
+    return color
+
+
+def _parse_theme(data: dict[str, Any]) -> Theme:
+    raw = data.get("theme")
+    if raw is None:
+        raw = "light"
+    settings = {"base": raw} if isinstance(raw, str) else raw
+    known = f"`theme` is {' or '.join(THEMES)}, or a mapping of `base` and colours"
+    if not isinstance(settings, dict):
+        raise _spec_error(
+            "spec/invalid-theme",
+            f"unknown theme: {raw!r}",
+            evidence={"theme": raw},
+            supported_fixes=(known,),
+        )
+    colors = {key: value for key, value in settings.items() if key != "base"}
+    base = settings.get("base", "light")
+    unknown = sorted(str(key) for key in colors if key not in THEME_COLORS)
+    if not isinstance(base, str) or base not in THEMES or unknown:
+        raise _spec_error(
+            "spec/invalid-theme",
+            f"theme has an unknown {'colour ' + ', '.join(unknown) if unknown else f'base {base!r}'}",
+            evidence={"theme": raw},
+            supported_fixes=(known, f"the colours are {', '.join(THEME_COLORS)}"),
+        )
+    for name, color in colors.items():
+        if not is_hex(color):
+            raise _spec_error(
+                "spec/invalid-theme",
+                f"theme colour {name!r} is {color!r}, not #RRGGBB",
+                evidence={"color": color},
+                supported_fixes=(_QUOTE_COLOR,),
+            )
+    return customised(THEMES[base], colors) if colors else THEMES[base]
+
+
 def load_spec(text: str) -> Spec:
     """Parse and validate one authored YAML specification."""
     try:
@@ -744,6 +799,7 @@ def load_spec(text: str) -> Spec:
             supported_fixes=("drop `direction`",),
         )
 
+    theme = _parse_theme(data)
     sources = _parse_sources(data)
     source_ids = {source.id for source in sources}
 
@@ -757,7 +813,7 @@ def load_spec(text: str) -> Spec:
                 evidence={"node": raw},
                 supported_fixes=("give the node a unique `id`",),
             )
-        for field_name in ("external", "storage"):
+        for field_name in ("external", "storage", "highlight"):
             value = raw.get(field_name, False)
             if not isinstance(value, bool):
                 raise _spec_error(
@@ -795,11 +851,12 @@ def load_spec(text: str) -> Spec:
                 service=raw.get("service"),
                 sublabel=_text_or(raw, "sublabel", ""),
                 zone=raw.get("zone"),
-                color=raw.get("color", "#3A3A3A"),
+                color=_parse_color(raw, theme),
                 provider=raw.get("provider", provider),
                 owner=raw.get("owner"),
                 external=raw.get("external", False),
                 storage=raw.get("storage", False),
+                highlight=raw.get("highlight", False),
                 sources=_parse_source_attachments(raw, {"node": raw["id"]}, source_ids),
             )
         )
@@ -894,4 +951,5 @@ def load_spec(text: str) -> Spec:
         profile=profile,
         sources=sources,
         steps=steps,
+        theme=theme,
     )
