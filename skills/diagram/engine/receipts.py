@@ -124,7 +124,7 @@ def receipt(
         "schema_version": RECEIPT_SCHEMA_VERSION,
         "ok": not any(d.severity == SEVERITY_ERROR for d in diagnostics),
         "command": command,
-        "type": "architecture-diagram",
+        "type": "diagram",
         "input": {
             "path": str(input_path),
             "sha256": sha256(input_bytes) if input_bytes is not None else None,
@@ -163,7 +163,7 @@ def comparison_receipt(
         "schema_version": RECEIPT_SCHEMA_VERSION,
         "ok": not any(d.severity == SEVERITY_ERROR for d in diagnostics),
         "command": "compare",
-        "type": "architecture-diagram",
+        "type": "diagram",
         "base": {
             "path": str(base_path),
             "sha256": sha256(base_bytes) if base_bytes is not None else None,

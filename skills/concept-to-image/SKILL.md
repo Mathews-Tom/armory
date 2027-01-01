@@ -1,8 +1,8 @@
 ---
 name: concept-to-image
-description: 'Turn concepts into static HTML visuals exported as PNG or SVG files via HTML/CSS/SVG. Triggers on: "create an image of", "export as PNG", "save as SVG", "concept to image", "screenshot this HTML". NOT for interactive HTML, use static-web-artifacts-builder.'
+description: 'Turn concepts into static HTML visuals exported as PNG or SVG files via HTML/CSS/SVG. Triggers on: "create an image of", "export as PNG", "save as SVG", "concept to image", "screenshot this HTML". NOT for diagrams of boxes and connections such as architecture, flowcharts or org charts, use diagram. NOT for interactive HTML, use static-web-artifacts-builder.'
 metadata:
-  version: 1.2.1
+  version: 1.3.0
   category: business
   tags: [image-generation, html-to-png, svg, visual-design]
   difficulty: intermediate
@@ -30,7 +30,7 @@ HTML is the refineable layer between idea and image. Unlike direct canvas render
 Concept → HTML artifact (view + refine) → PNG or SVG export
 ```
 
-1. **Interpret** the user's concept — determine what kind of visual best fits (diagram, infographic, card, chart, etc.)
+1. **Interpret** the user's concept — determine what kind of visual best fits (infographic, card, comparison, annotated illustration, etc.)
 2. **Design** a self-contained HTML file using inline CSS and inline SVG — zero external dependencies
 3. **Present** the HTML as an artifact so the user can preview and request refinements
 4. **Iterate** on the HTML based on user feedback (colors, layout, content, sizing)
@@ -42,13 +42,14 @@ Determine the best visual format:
 
 | User intent              | Visual format                 | Approach                           |
 | ------------------------ | ----------------------------- | ---------------------------------- |
-| Explain a process/flow   | Flowchart or pipeline diagram | SVG paths + boxes                  |
 | Compare items            | Side-by-side or matrix        | CSS Grid                           |
-| Show hierarchy           | Tree or layered diagram       | Nested containers + SVG connectors |
+| Show layers of a concept | Nested or stacked layers      | Nested containers + labels         |
 | Present data             | Chart or infographic          | SVG shapes + data labels           |
 | Social/marketing graphic | Card or poster                | Typography-forward HTML/CSS        |
 | Icon, logo, badge        | Compact symbol                | Pure SVG                           |
-| Educational concept      | Annotated diagram             | SVG + positioned labels            |
+| Educational concept      | Annotated illustration        | SVG + positioned labels            |
+
+A flowchart, system, sequence, data model or reporting structure is a diagram: use the `diagram` skill, which lays it out and checks it. Convert its SVG when the user needs a PNG.
 
 ## Step 2: Design the HTML
 

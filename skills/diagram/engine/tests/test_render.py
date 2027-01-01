@@ -1,4 +1,4 @@
-"""Tests for architecture-diagram engine modules."""
+"""Tests for the diagram engine modules."""
 
 from __future__ import annotations
 

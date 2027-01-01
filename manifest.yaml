@@ -90,37 +90,12 @@ packages:
     category: review
     difficulty: advanced
     phase: review
-  - name: architecture-diagram
-    version: 3.4.0
-    description: 'Generate architecture diagrams as fully editable SVG with native AWS, Azure, and GCP icons for cloud diagrams,
-      or hand-drawn generic icons for everything else. Optionally deliver a self-contained editable draw.io mxGraph companion.
-      Deterministic layout computes zone nesting and orthogonal routing instead of hand-placed coordinates. Triggers on: "architecture
-      diagram", "infra diagram", "system diagram", "deployment diagram", "topology diagram", "draw architecture", "AWS diagram",
-      "Azure diagram", "GCP diagram", "cloud infrastructure diagram", "VPC diagram", "draw my AWS setup". Use when a user
-      wants a static architecture diagram they can still edit afterward in Figma, Illustrator, Inkscape, or draw.io. NOT for
-      architecture reviews, use architecture-reviewer.'
-    path: skills/architecture-diagram
-    source: https://github.com/Mathews-Tom/armory/blob/main/skills/architecture-diagram/SKILL.md
-    tags:
-    - architecture
-    - diagram
-    - svg
-    - aws
-    - azure
-    - gcp
-    - cloud
-    - icons
-    category: visualization
-    difficulty: intermediate
-    phase: build
-    complements:
-    - tldraw
   - name: architecture-reviewer
-    version: 1.1.2
+    version: 1.1.3
     description: 'Architecture reviews across 7 dimensions (structural, scalability, enterprise readiness, performance, security,
       ops, data) with scored reports. Triggers on: "review architecture", "critique design", "audit system", "assess scalability",
-      "enterprise readiness", "technical due diligence". NOT for diagrams, use architecture-diagram. NOT for interactively
-      finding shallow modules or designing one module''s interface and seam, use module-deepening.'
+      "enterprise readiness", "technical due diligence". NOT for drawing diagrams, use diagram. NOT for interactively finding
+      shallow modules or designing one module''s interface and seam, use module-deepening.'
     path: skills/architecture-reviewer
     source: https://github.com/Mathews-Tom/armory/blob/main/skills/architecture-reviewer/SKILL.md
     tags:
@@ -327,10 +302,10 @@ packages:
     difficulty: advanced
     phase: define
   - name: concept-to-image
-    version: 1.2.1
+    version: 1.3.0
     description: 'Turn concepts into static HTML visuals exported as PNG or SVG files via HTML/CSS/SVG. Triggers on: "create
-      an image of", "export as PNG", "save as SVG", "concept to image", "screenshot this HTML". NOT for interactive HTML,
-      use static-web-artifacts-builder.'
+      an image of", "export as PNG", "save as SVG", "concept to image", "screenshot this HTML". NOT for diagrams of boxes
+      and connections such as architecture, flowcharts or org charts, use diagram. NOT for interactive HTML, use static-web-artifacts-builder.'
     path: skills/concept-to-image
     source: https://github.com/Mathews-Tom/armory/blob/main/skills/concept-to-image/SKILL.md
     tags:
@@ -411,6 +386,36 @@ packages:
     category: review
     difficulty: intermediate
     phase: review
+  - name: diagram
+    version: 4.0.0
+    description: 'Draw polished diagrams as fully editable SVG, with an optional draw.io file: architecture with official
+      AWS, Azure and GCP icons, flowcharts, state, sequence, entity-relationship and UML class diagrams. A layout engine places
+      everything, and checks catch overlaps and broken logic. Triggers on: "draw a diagram", "architecture diagram", "system
+      diagram", "infra diagram", "deployment diagram", "AWS diagram", "Azure diagram", "GCP diagram", "flowchart", "state
+      diagram", "sequence diagram", "ERD", "database schema diagram", "class diagram", "UML diagram", "data flow diagram",
+      "dependency diagram", "org chart". Use when a user wants a clean static diagram to edit later in Figma, Illustrator,
+      Inkscape or draw.io. NOT for hand-drawn or whiteboard sketches or ML model diagrams, use tldraw. NOT for interactive
+      diagrams, use static-web-artifacts-builder. NOT for data charts, use chart-clarity. NOT for architecture reviews, use
+      architecture-reviewer.'
+    path: skills/diagram
+    source: https://github.com/Mathews-Tom/armory/blob/main/skills/diagram/SKILL.md
+    tags:
+    - diagram
+    - architecture
+    - flowchart
+    - sequence-diagram
+    - erd
+    - uml
+    - svg
+    - drawio
+    - aws
+    - azure
+    - gcp
+    category: visualization
+    difficulty: intermediate
+    phase: build
+    complements:
+    - tldraw
   - name: domain-modeling
     version: 1.0.1
     description: Use when domain terms or entity relationships are ambiguous, existing definitions conflict with a concrete
@@ -1304,7 +1309,7 @@ packages:
     difficulty: advanced
     phase: review
   - name: repo-tutor
-    version: 1.0.0
+    version: 1.0.1
     description: Use when a user supplies a local repository path or remote Git URL and asks to "teach me this repo", "explain
       this codebase simply", "show how this system works", "help me use this project", "onboard me to this repository", or
       "show me how to build on it", especially when the result should be a visual or multipage HTML guide. Not for audits,
@@ -1408,7 +1413,7 @@ packages:
     category: operations
     difficulty: beginner
   - name: skill-library
-    version: 2.0.3
+    version: 2.0.4
     description: 'Agent-native armory catalog for eight package types and installer for seven legacy types. Native extensions
       require the explicit per-host lifecycle CLI. Triggers on: "list available packages", "install skill", "armory install",
       "armory search", "/library list", "package catalog".'
@@ -1460,7 +1465,7 @@ packages:
     - milestone-runner
     - plan-prompts
   - name: static-web-artifacts-builder
-    version: 1.1.2
+    version: 1.1.3
     description: 'Build self-contained static HTML artifacts opened in a browser: interactive diagrams, dashboards, infographics.
       Pure HTML5+CSS3+inline SVG, zero toolchain. Triggers on: "interactive HTML", "open in browser", "HTML artifact", "visual
       dashboard", "HTML infographic". NOT for PNG/SVG output, use concept-to-image. NOT for throwaway prototypes that answer
@@ -1562,16 +1567,16 @@ packages:
     difficulty: intermediate
     phase: build
   - name: tldraw
-    version: 1.0.0
-    description: 'Generate hand-drawn whiteboard-style diagrams (.tldr) from natural language and export to PNG/SVG via tldraw-cli,
-      with vision-based self-check and an iterative review loop. Covers flowcharts, sequence diagrams, ERDs, UML sketches,
-      and ML model diagrams. Triggers on: "whiteboard diagram", "sketch this out", "tldraw diagram", "hand-drawn diagram",
-      "flowchart", "sequence diagram", "ERD diagram", "UML sketch", "ML model diagram", "draw a diagram". NOT for polished
-      business/infra diagrams, use architecture-diagram.'
+    version: 2.0.0
+    description: 'Generate hand-drawn, whiteboard-style diagrams (.tldr) from natural language and export to PNG/SVG via tldraw-cli,
+      with vision-based self-check and an iterative review loop. Covers sketched flowcharts, sequence diagrams, ERDs and UML,
+      and ML model diagrams with tensor shapes. Triggers on: "whiteboard diagram", "hand-drawn diagram", "sketch this out",
+      "sketch a flowchart", "UML sketch", "tldraw diagram", "ML model diagram". NOT for clean or polished diagrams, or any
+      other diagram request that names no style, use diagram.'
     path: skills/tldraw
     source: https://github.com/Mathews-Tom/armory/blob/main/skills/tldraw/SKILL.md
     complements:
-    - architecture-diagram
+    - diagram
     tags:
     - diagram
     - whiteboard
@@ -1816,7 +1821,7 @@ packages:
     category: research
     difficulty: intermediate
   - name: media-producer
-    version: 1.2.0
+    version: 1.3.0
     description: 'Visual and video asset creation with intelligent format routing. Analyzes concepts and automatically selects
       the optimal output format — static images, architecture diagrams, animated explainers, motion graphics, interactive
       dashboards, or slide presentations. Orchestrates specialized production skills and provides styling guidance for consistent,
@@ -1836,7 +1841,7 @@ packages:
     category: content
     difficulty: intermediate
   - name: project-architect
-    version: 1.0.0
+    version: 1.0.1
     description: 'System architecture agent that conducts phased requirements discovery and produces production-ready architecture
       documents with technology stack justification, Mermaid diagrams, data flow design, and implementation phases. Gathers
       business context before proposing technical solutions. Triggers on: "architect this system", "design the architecture",
@@ -1873,7 +1878,7 @@ packages:
     category: development
     difficulty: intermediate
   - name: proposal-writer
-    version: 1.0.0
+    version: 1.0.1
     description: 'Technical proposal generation with ROI calculation, three-tier pricing, and business-value framing. Gathers
       project scope and client context, models return on investment with calibrated estimates, structures a Problem-Agitate-Solve
       narrative, and produces a complete proposal document with optional PDF export. Triggers on: "write a proposal", "draft
@@ -2437,7 +2442,7 @@ packages:
     difficulty: intermediate
     phase: review
   - name: route
-    version: 1.4.0
+    version: 1.5.0
     description: 'Skill router that maps user tasks to the best armory packages. Provides a decision-tree organized by development
       lifecycle phase (define, plan, build, verify, review, ship) plus cross-cutting domains (research, content, business).
       Triggers on: "/route", "which skill", "what package", "find the right skill", "help me pick a skill", "discover packages".
@@ -2671,10 +2676,10 @@ packages:
     category: review
     difficulty: intermediate
   - name: media-craft
-    version: 1.1.2
+    version: 1.1.3
     description: 'DEPRECATED: Superseded by the media-producer agent, which orchestrates the same skills (concept-to-image,
-      animate, remotion-video, html-presentation, static-web-artifacts-builder, architecture-diagram) with intelligent format
-      routing based on content type. Use media-producer agent instead.'
+      animate, remotion-video, html-presentation, static-web-artifacts-builder, diagram) with intelligent format routing based
+      on content type. Use media-producer agent instead.'
     path: presets/media-craft
     source: https://github.com/Mathews-Tom/armory/blob/main/presets/media-craft/PRESET.md
     tags:

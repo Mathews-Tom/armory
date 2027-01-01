@@ -168,7 +168,7 @@ Use `--live --output /path/to/receipt.json` only when a model request is authori
 
 | Skill                                                                | Description                                                                                                          |
 | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| [architecture-diagram](skills/architecture-diagram/)                 | Editable SVG architecture diagrams with native AWS/Azure/GCP icons, deterministic zone-aware layout                 |
+| [diagram](skills/diagram/)                                           | Editable SVG and draw.io diagrams from a small YAML spec — architecture with native AWS/Azure/GCP icons, flowcharts, state, sequence, ER and class diagrams |
 | [concept-to-image](skills/concept-to-image/)                         | Turn concepts into polished HTML visuals, export as PNG or SVG                                                       |
 | [animate](skills/animate/)                                         | Manim explainers with deterministic JSON/TOML templates, editable Python scenes, MP4/WebM/GIF output, audio overlay, local verification and frame-review receipts |
 | [html-video](skills/html-video/)                                     | Video authored as HTML and CSS and rendered to MP4 with a pinned, project-local Hyperframes CLI — bundled templates, offline authoring and verification, user-supplied fonts |

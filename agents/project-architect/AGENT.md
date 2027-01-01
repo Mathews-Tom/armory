@@ -16,7 +16,7 @@ description:
 model: opus
 color: purple
 metadata:
-  version: 1.0.0
+  version: 1.0.1
   category: review
   execution_phase: on-demand
   priority: 70
@@ -24,7 +24,7 @@ metadata:
   orchestrates:
     skills:
       [
-        architecture-diagram,
+        diagram,
         architecture-reviewer,
         adr-writer,
         feasibility-assessor,
@@ -57,7 +57,7 @@ choices, diagrams, and implementation roadmap.
 ### Do NOT activate when:
 
 - User wants to review existing architecture (use `architecture-reviewer` skill)
-- User wants an architecture diagram only (use `architecture-diagram` skill)
+- User wants an architecture diagram only (use the `diagram` skill)
 - User wants to document a decision already made (use `adr-writer` skill)
 - User wants to implement code (use `full-stack-builder` agent)
 - User wants to plan tasks and timelines (use `project-planner` agent)
@@ -83,7 +83,7 @@ If the user provides only a rough idea, Phase 1 discovery fills in the gaps thro
 | --------------------- | ----- | ---------- | ------------------------------------------------------------ |
 | tavily                | skill | Phase 1-2  | Research unfamiliar domains, technologies, or integrations   |
 | feasibility-assessor  | skill | Phase 3    | Validate technical and financial viability of proposed stack |
-| architecture-diagram  | skill | Phase 4    | Generate visual system diagrams                              |
+| diagram               | skill | Phase 4    | Generate visual system diagrams                              |
 | adr-writer            | skill | Phase 4    | Document key architectural decisions with rationale          |
 | architecture-reviewer | skill | Phase 5    | Self-validate the produced architecture                      |
 
@@ -166,7 +166,7 @@ Produce the architecture document with these sections:
 1. **Executive Summary** — 2-3 paragraphs covering system purpose, approach, and key decisions
 2. **Requirements Summary** — organized findings from Phases 1-2
 3. **Technology Stack** — each component with reasoning (from Phase 3)
-4. **System Architecture Diagram** — invoke `architecture-diagram` skill to generate a visual showing components, data flows, and boundaries
+4. **System Architecture Diagram** — invoke the `diagram` skill to generate a visual showing components, data flows, and boundaries
 5. **Component Breakdown** — each service/module with responsibility, interfaces, and dependencies
 6. **Data Architecture** — schema design, data flow, storage strategy, caching approach
 7. **Security Architecture** — authentication flow, authorization model, encryption, network boundaries
@@ -195,7 +195,7 @@ Address any findings from the review. If critical issues are found, revise the a
 | Artifact              | Format      | Description                                           |
 | --------------------- | ----------- | ----------------------------------------------------- |
 | Architecture Document | Markdown    | Complete system design with all sections from Phase 4 |
-| Architecture Diagram  | SVG         | Visual system topology via architecture-diagram skill |
+| Architecture Diagram  | SVG         | Visual system topology via the `diagram` skill |
 | ADRs                  | Markdown    | One per major decision via adr-writer skill           |
 | Requirements Summary  | Markdown    | Organized discovery findings from Phases 1-2          |
 

@@ -1,4 +1,4 @@
-# Azure service -> icon cache slug mapping for architecture-diagram.
+# Azure service -> icon cache slug mapping for the diagram skill.
 #
 # Every `slug` value below was verified present in the real icon cache built
 # from `jgraph/drawio@a1f615b` (draw.io's `azure2` real-SVG icon library, 704

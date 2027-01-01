@@ -54,7 +54,7 @@ from .shapes import (
 from .svg import RING_W, TILE_INSET, icon_tile_svg
 from .theme import LIGHT, Theme
 
-_MXFILE_ID = "architecture-diagram"
+_MXFILE_ID = "diagram"
 _ROOT_ID = "0"
 _DEFAULT_PARENT_ID = "1"
 
@@ -734,7 +734,7 @@ def emit_drawio(
         "mxfile", {"host": "app.diagrams.net", "type": "device"}
     )
     diagram = ElementTree.SubElement(
-        mxfile, "diagram", {"id": _MXFILE_ID, "name": "Architecture Diagram"}
+        mxfile, "diagram", {"id": _MXFILE_ID, "name": spec.title or "Diagram"}
     )
     model = ElementTree.SubElement(
         diagram,

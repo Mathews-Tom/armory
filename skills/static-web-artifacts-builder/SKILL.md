@@ -2,7 +2,7 @@
 name: static-web-artifacts-builder
 description: 'Build self-contained static HTML artifacts opened in a browser: interactive diagrams, dashboards, infographics. Pure HTML5+CSS3+inline SVG, zero toolchain. Triggers on: "interactive HTML", "open in browser", "HTML artifact", "visual dashboard", "HTML infographic". NOT for PNG/SVG output, use concept-to-image. NOT for throwaway prototypes that answer a state-model or layout question, use prototype.'
 metadata:
-  version: 1.1.2
+  version: 1.1.3
   category: visualization
   tags: [html, interactive, dashboard, svg]
   difficulty: intermediate
@@ -87,7 +87,7 @@ Share the validated HTML file in conversation with the user so they can view it 
 | --------------------------------------------------------------- | ----------------------------------- | --------------------------------------------------- |
 | Rich infographic with multiple sections, high data density      | Yes                                 | —                                                   |
 | Self-contained dashboard with interactive tabs or toggles       | Yes                                 | —                                                   |
-| Static architecture/topology diagram, editable afterward in Figma/Illustrator | No | `architecture-diagram` — produces real vector SVG, not this skill's interactive HTML |
+| Static architecture, flow, sequence or data model diagram, editable afterward in Figma/Illustrator | No | `diagram` — produces real vector SVG, not this skill's interactive HTML |
 | Simple concept illustration or icon-style image                 | No                                  | `concept-to-image`                                  |
 | Slide deck or multi-page presentation                           | No                                  | `html-presentation`                                 |
 | Single-page visual where CSS Grid layout control is critical    | Yes                                 | —                                                   |

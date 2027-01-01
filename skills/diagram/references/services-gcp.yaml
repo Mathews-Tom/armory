@@ -1,4 +1,4 @@
-# GCP service -> icon cache slug mapping for architecture-diagram.
+# GCP service -> icon cache slug mapping for the diagram skill.
 #
 # Every `slug` value below was verified present in the real icon cache built
 # from `jgraph/drawio@a1f615b` (draw.io's `mxgraph.gcp2` stencil set, 297

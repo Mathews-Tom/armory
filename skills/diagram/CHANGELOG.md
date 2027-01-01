@@ -1,4 +1,13 @@
-# Changelog — Architecture Diagram
+# Changelog — Diagram
+
+## 4.0.0
+
+- BREAKING: the package is now `diagram`; it was `architecture-diagram`. There is no alias. Remove the old package after installing this one, or both compete for the same requests. Specs, commands and the icon and layout caches are unchanged.
+- BREAKING: the `type` field of every JSON receipt is `diagram`; it was `architecture-diagram`.
+- The skill now takes any request for a clean static diagram: architecture, flowchart, state, sequence, ER and class diagrams, and data flows, dependencies and org charts drawn as flowcharts. Hand-drawn and whiteboard diagrams stay with `tldraw`.
+- It names what it does not draw: Gantt charts, timelines, mind maps and swimlanes.
+- New guidance for dense graphs whose crossings cannot be avoided.
+- draw.io companions name their page after the diagram's title instead of "Architecture Diagram".
 
 ## 3.4.0
 

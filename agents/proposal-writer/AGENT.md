@@ -17,13 +17,13 @@ description:
 model: opus
 color: orange
 metadata:
-  version: 1.0.0
+  version: 1.0.1
   category: content
   execution_phase: on-demand
   priority: 70
   enabled: true
   orchestrates:
-    skills: [md-to-pdf, estimate-calibrator, architecture-diagram]
+    skills: [md-to-pdf, estimate-calibrator, diagram]
     agents: []
   tags: [proposals, writing, business, opus]
   difficulty: intermediate
@@ -81,7 +81,7 @@ If technical approach is missing, derive it from scope and state assumptions exp
 | Component            | Type  | Invoked In | Purpose                                       |
 | -------------------- | ----- | ---------- | --------------------------------------------- |
 | estimate-calibrator  | skill | Phase 2    | Effort/cost estimation with calibrated ranges |
-| architecture-diagram | skill | Phase 5    | Solution architecture visual for proposal     |
+| diagram              | skill | Phase 5    | Solution architecture visual for proposal     |
 | md-to-pdf            | skill | Phase 6    | PDF export of final proposal document         |
 
 ---
@@ -151,9 +151,9 @@ Produce the structured proposal document using the Output Format below. Sections
 
 ### Phase 5: Visual Enhancement
 
-1. Invoke the `architecture-diagram` skill to generate a solution architecture diagram based on the technical approach.
+1. Invoke the `diagram` skill to generate a solution architecture diagram based on the technical approach.
 2. Embed the diagram in the Proposed Solution section.
-3. If the architecture diagram skill is unavailable, describe the architecture in a structured text block and note that a visual diagram can be added.
+3. If the `diagram` skill is unavailable, describe the architecture in a structured text block and note that a visual diagram can be added.
 
 ### Phase 6: Export
 

@@ -96,7 +96,7 @@ If the catalog entry contains a `complements` field (list of skill names), displ
 
 These skills work well together with <name>:
 
-- **architecture-diagram** — `/library use architecture-diagram`
+- **diagram** — `/library use diagram`
 - **code-refiner** — `/library use code-refiner`
 ```
 

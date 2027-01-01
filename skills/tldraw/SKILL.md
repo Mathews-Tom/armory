@@ -1,13 +1,13 @@
 ---
 name: tldraw
-description: 'Generate hand-drawn whiteboard-style diagrams (.tldr) from natural language and export to PNG/SVG via tldraw-cli, with vision-based self-check and an iterative review loop. Covers flowcharts, sequence diagrams, ERDs, UML sketches, and ML model diagrams. Triggers on: "whiteboard diagram", "sketch this out", "tldraw diagram", "hand-drawn diagram", "flowchart", "sequence diagram", "ERD diagram", "UML sketch", "ML model diagram", "draw a diagram". NOT for polished business/infra diagrams, use architecture-diagram.'
+description: 'Generate hand-drawn, whiteboard-style diagrams (.tldr) from natural language and export to PNG/SVG via tldraw-cli, with vision-based self-check and an iterative review loop. Covers sketched flowcharts, sequence diagrams, ERDs and UML, and ML model diagrams with tensor shapes. Triggers on: "whiteboard diagram", "hand-drawn diagram", "sketch this out", "sketch a flowchart", "UML sketch", "tldraw diagram", "ML model diagram". NOT for clean or polished diagrams, or any other diagram request that names no style, use diagram.'
 metadata:
-  version: 1.0.0
+  version: 2.0.0
   category: visualization
   tags: [diagram, whiteboard, tldraw, flowchart, sequence-diagram, erd, uml, visualization]
   difficulty: intermediate
   complements:
-    - architecture-diagram
+    - diagram
 ---
 
 # tldraw Whiteboard Diagrams
@@ -27,12 +27,12 @@ Generate hand-drawn whiteboard-style diagrams as `.tldr` JSON files and export t
 | Whiteboard / hand-drawn-style flowchart, sequence, ERD, or UML sketch | Yes | — |
 | ML / deep-learning model diagram with tensor-shape annotations | Yes | — |
 | Freehand or figurative sketching (the `draw` shape) | Yes | — |
-| Polished business/infra/deployment architecture diagram | No | `architecture-diagram` |
+| Clean or polished diagram, or any other diagram with no style named | No | `diagram` |
 | Logos, solid-color graphics, or filled icons | No | tldraw has no opaque fill (`solid` = light tint); use the original vector source |
 | Interactive HTML dashboard or infographic | No | `static-web-artifacts-builder` |
 | Data charts, plots, sparklines | No | `chart-clarity` |
 
-**Proactive triggers:** explaining a system with 3+ interacting components, describing a multi-step process or data flow, showing relationships between services/modules, decision trees, or ML model layers.
+**Use it only when the user asks for this style**, with words such as whiteboard, hand-drawn or sketch, names tldraw, or wants an ML model diagram. Every other diagram goes to `diagram`.
 
 **Skip when:** a simple list or table suffices, or the user is in a quick Q&A flow.
 
@@ -73,7 +73,7 @@ Before starting, assess whether the user's request is specific enough. If key de
 - **Output location** — default is the user's working dir; honor any explicit path the user gives (e.g. "put it in `./artifacts/`"). Don't ask if they didn't mention one.
 - **Scope/fidelity** — how many components? Any specific technologies or labels?
 
-Skip clarification if the request already specifies these details or is clearly simple (e.g., "draw a flowchart of X").
+Skip clarification if the request already specifies these details or is clearly simple (e.g., "sketch a flowchart of X").
 
 1. **Check deps** — verify `tldraw --version` succeeds; if missing, run `npm install -g @kitschpatrol/tldraw-cli`.
 2. **Plan** — identify shapes (geo type per node), connections (arrows with source/target), and layout (TB or LR, group by tier/role). Sketch a coordinate grid before writing JSON. See `references/diagram-presets.md` for layout rules, index ordering, and per-diagram-type shape/color conventions.

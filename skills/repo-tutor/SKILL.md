@@ -3,7 +3,7 @@ name: repo-tutor
 description: 'Use when a user supplies a local repository path or remote Git URL and asks to "teach me this repo", "explain this codebase simply", "show how this system works", "help me use this project", "onboard me to this repository", or "show me how to build on it", especially when the result should be a visual or multipage HTML guide. Not for audits, API references, or architecture-only diagrams.'
 license: MIT
 metadata:
-  version: 1.0.0
+  version: 1.0.1
   category: development
   tags: [repository, teaching, onboarding, architecture, html, mermaid]
   difficulty: advanced
@@ -29,7 +29,7 @@ Do not use this skill for:
 
 | Request | Use instead |
 |---|---|
-| Architecture diagram only | `architecture-diagram` |
+| Architecture diagram only | `diagram` |
 | Repository audit or improvement backlog | `codebase-advisor` or the applicable audit skill |
 | API reference | `api-docs-generator` |
 | Maintainer documentation set | A documentation-authoring skill |

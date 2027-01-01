@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.4
+
+- Use `diagram`, the new name of `architecture-diagram`, in the complements example.
+
 ## 2.0.3
 
 - Keep native extensions discoverable without routing them through legacy copy, profile or bulk-update procedures. Require the explicit per-host lifecycle CLI before any native mutation.

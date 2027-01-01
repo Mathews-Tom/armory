@@ -203,9 +203,6 @@ excluded:
     name: appraise
     rationale: Excluded from the fixed one-package skill stratum; its type is represented by the registered sample.
   - package_type: skill
-    name: architecture-diagram
-    rationale: Excluded from the fixed one-package skill stratum; its type is represented by the registered sample.
-  - package_type: skill
     name: architecture-reviewer
     rationale: Excluded from the fixed one-package skill stratum; its type is represented by the registered sample.
   - package_type: skill
@@ -255,6 +252,9 @@ excluded:
     rationale: Excluded from the fixed one-package skill stratum; its type is represented by the registered sample.
   - package_type: skill
     name: devils-advocate
+    rationale: Excluded from the fixed one-package skill stratum; its type is represented by the registered sample.
+  - package_type: skill
+    name: diagram
     rationale: Excluded from the fixed one-package skill stratum; its type is represented by the registered sample.
   - package_type: skill
     name: domain-modeling

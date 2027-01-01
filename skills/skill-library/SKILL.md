@@ -2,7 +2,7 @@
 name: skill-library
 description: 'Agent-native armory catalog for eight package types and installer for seven legacy types. Native extensions require the explicit per-host lifecycle CLI. Triggers on: "list available packages", "install skill", "armory install", "armory search", "/library list", "package catalog".'
 metadata:
-  version: 2.0.3
+  version: 2.0.4
   category: operations
   tags: [armory, catalog, install, package-management, discovery]
   difficulty: beginner
