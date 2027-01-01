@@ -269,6 +269,21 @@ cases:
       - "does not recommend tldraw, which is for hand-drawn and whiteboard style"
     trigger_expected: true
 
+  - id: route_review_before_pr
+    prompt: "/route review my changes before I open a PR"
+    fixtures: []
+    rubric:
+      - "recommends the pr-review skill as primary"
+      - "does not recommend plan-review, which audits plans before code exists"
+    trigger_expected: true
+
+  - id: route_plan_stress_test
+    prompt: "/route stress-test my implementation plan before I write any code"
+    fixtures: []
+    rubric:
+      - "recommends the plan-review skill as primary"
+    trigger_expected: true
+
   - id: route_whiteboard_diagram
     prompt: "/route I want a hand-drawn whiteboard flowchart for a workshop"
     fixtures: []

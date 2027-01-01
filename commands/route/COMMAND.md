@@ -9,7 +9,7 @@ description: >-
   "help me pick a skill", "discover packages". Use this command when unsure
   which armory skill, agent, or command to use for a task.
 metadata:
-  version: 1.5.0
+  version: 1.5.1
   category: operations
   tags: [discovery, routing, meta, navigation]
   difficulty: beginner
@@ -60,6 +60,7 @@ When the user invokes `/route [task]`, match their task to the best armory packa
 | Design system architecture | `project-architect` agent | `diagram` skill |
 | Record architecture decisions | `adr-writer` skill | `architecture-reviewer` skill |
 | Plan a full project | `project-planner` agent | `task-decomposer`, `estimate-calibrator` |
+| Stress-test a plan before writing code | `plan-review` skill | `devils-advocate` |
 | Turn repo findings into implementation plans | `codebase-advisor` skill | `codebase-auditor` for report-only audit |
 | Resolve an unknown destination or design decision, optionally using a disposable prototype as evidence for that decision | `decision-map` skill | `plan-prompts` once decisions are resolved; `decision-map` records the evidence and the `prototype` skill builds the artifact |
 | Build a standalone throwaway prototype to answer one design question (state model or UI layout) | `prototype` skill | `decision-map` when the question belongs to a decision ticket |
@@ -125,7 +126,7 @@ Shipping routes keep the authority the user asked for. `ship-workflow` is the si
 | Generate changelog | `changelog-composer` skill | — |
 | Generate API documentation | `api-docs-generator` skill | — |
 | Engineering retrospective | `engineering-retro` skill | — |
-| Review before creating PR | `plan-review` agent | `pr-review` |
+| Review changes before creating a PR | `pr-review` skill | `pre-landing-review` |
 
 ## Research — "I need to investigate"
 

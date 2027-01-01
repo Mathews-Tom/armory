@@ -1,5 +1,9 @@
 # Changelog — Route
 
+## 1.5.1
+
+- Reviewing changes before a PR routes to `pr-review`. It pointed to `plan-review`, which audits plans before any code exists and was wrongly listed as an agent. `plan-review` now has its own row under Plan.
+
 ## 1.5.0
 
 - `architecture-diagram` is now `diagram` (4.0.0, no alias) and also takes flowchart, state, sequence, ER, class and data flow diagrams. Hand-drawn, whiteboard and ML model diagrams route to `tldraw`.
