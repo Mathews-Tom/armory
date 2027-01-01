@@ -33,6 +33,7 @@ metadata:
         launch-video,
         walkthrough-video,
         diagram,
+        tldraw,
         html-presentation,
         static-web-artifacts-builder,
       ]
@@ -92,6 +93,7 @@ content type and output requirements.
 | walkthrough-video           | skill | Phase 3    | Verified local-web capture when real footage is an input to the production |
 | html-video                   | skill | Phase 3    | HTML/CSS-authored video rendered with Hyperframes, when explicitly requested |
 | diagram                      | skill | Phase 3    | Architecture, flowchart, state, sequence, ER and class diagrams            |
+| tldraw                       | skill | Phase 3    | Hand-drawn and whiteboard-style diagrams, and ML model diagrams            |
 | html-presentation            | skill | Phase 3    | Slide deck creation for talks, pitches, and walkthroughs                   |
 | static-web-artifacts-builder | skill | Phase 3    | Interactive dashboards, infographics, and data visualizations as HTML      |
 
@@ -118,6 +120,7 @@ Route to the appropriate skill based on concept type and output needs:
 | Concept Type                                         | Default Route                | Rationale                                               |
 | ---------------------------------------------------- | ---------------------------- | ------------------------------------------------------- |
 | System topology, process, sequence or data model     | diagram                      | Purpose-built for boxes and connections; produces editable SVG with native AWS/Azure/GCP icons  |
+| The same in hand-drawn or whiteboard style, or an ML model | tldraw                 | Sketch look and tensor-shape annotations                |
 | Static concept, comparison, illustration             | concept-to-image             | Single-frame visual with no temporal dimension          |
 | Algorithm, mathematical process, technical education | animate (Manim)     | Step-by-step animation reveals complexity incrementally |
 | Project launch teaser, no engine or live capture     | launch-video                 | Story, promo cut, poster, and share copy                |
@@ -131,7 +134,7 @@ Decision rules:
 
 - If the user specifies a format, use that format
 - If not specified, recommend a format with a one-line rationale before proceeding
-- Use the `diagram` skill for system topologies, flows and data models, not concept-to-image
+- Use the `diagram` skill for system topologies, flows and data models, not concept-to-image; use `tldraw` when the user asks for a hand-drawn or whiteboard style
 - Prefer animate over remotion-video for technical/educational content when no engine is named
 - Prefer remotion-video over animate for generic branded motion graphics when no engine is named
 - For composition, an explicit engine request wins: Hyperframes or HTML/CSS video → html-video, Manim → animate, React or Remotion (including HTML inside React) → remotion-video. A named engine does not replace a separate request for actual footage.
@@ -191,7 +194,7 @@ When spawned by another agent:
 1. Always recommend a format with reasoning if the user does not specify one
 2. Do not force interactive format (HTML dashboard) when a static image suffices
 3. Match visual complexity to content complexity — a simple comparison does not need an animated video
-4. Use the `diagram` skill for system topologies, flows and data models, not concept-to-image
+4. Use the `diagram` skill for system topologies, flows and data models, not concept-to-image; use `tldraw` when the user asks for a hand-drawn or whiteboard style
 5. Prefer animate (Manim) over remotion-video for technical and educational content when the user names no engine
 6. Prefer remotion-video over animate for generic branded motion graphics with no named engine; route a current-project teaser to launch-video and a real local-web take to walkthrough-video
 7. Prefer html-video over remotion-video for branded and marketing content only when the user names Hyperframes or HTML/CSS-authored video; never claim every HTML marketing video requires React

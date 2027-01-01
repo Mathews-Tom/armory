@@ -302,10 +302,10 @@ packages:
     difficulty: advanced
     phase: define
   - name: concept-to-image
-    version: 1.2.1
+    version: 1.3.0
     description: 'Turn concepts into static HTML visuals exported as PNG or SVG files via HTML/CSS/SVG. Triggers on: "create
-      an image of", "export as PNG", "save as SVG", "concept to image", "screenshot this HTML". NOT for interactive HTML,
-      use static-web-artifacts-builder.'
+      an image of", "export as PNG", "save as SVG", "concept to image", "screenshot this HTML". NOT for diagrams of boxes
+      and connections such as architecture, flowcharts or org charts, use diagram. NOT for interactive HTML, use static-web-artifacts-builder.'
     path: skills/concept-to-image
     source: https://github.com/Mathews-Tom/armory/blob/main/skills/concept-to-image/SKILL.md
     tags:
@@ -394,8 +394,9 @@ packages:
       diagram", "infra diagram", "deployment diagram", "AWS diagram", "Azure diagram", "GCP diagram", "flowchart", "state
       diagram", "sequence diagram", "ERD", "database schema diagram", "class diagram", "UML diagram", "data flow diagram",
       "dependency diagram", "org chart". Use when a user wants a clean static diagram to edit later in Figma, Illustrator,
-      Inkscape or draw.io. NOT for hand-drawn or whiteboard sketches, use tldraw. NOT for interactive diagrams, use static-web-artifacts-builder.
-      NOT for data charts, use chart-clarity. NOT for architecture reviews, use architecture-reviewer.'
+      Inkscape or draw.io. NOT for hand-drawn or whiteboard sketches or ML model diagrams, use tldraw. NOT for interactive
+      diagrams, use static-web-artifacts-builder. NOT for data charts, use chart-clarity. NOT for architecture reviews, use
+      architecture-reviewer.'
     path: skills/diagram
     source: https://github.com/Mathews-Tom/armory/blob/main/skills/diagram/SKILL.md
     tags:
@@ -1570,8 +1571,8 @@ packages:
     description: 'Generate hand-drawn, whiteboard-style diagrams (.tldr) from natural language and export to PNG/SVG via tldraw-cli,
       with vision-based self-check and an iterative review loop. Covers sketched flowcharts, sequence diagrams, ERDs and UML,
       and ML model diagrams with tensor shapes. Triggers on: "whiteboard diagram", "hand-drawn diagram", "sketch this out",
-      "sketch a flowchart", "UML sketch", "tldraw diagram", "ML model diagram". NOT for clean or polished diagrams, or a diagram
-      request that names no style, use diagram.'
+      "sketch a flowchart", "UML sketch", "tldraw diagram", "ML model diagram". NOT for clean or polished diagrams, or any
+      other diagram request that names no style, use diagram.'
     path: skills/tldraw
     source: https://github.com/Mathews-Tom/armory/blob/main/skills/tldraw/SKILL.md
     complements:

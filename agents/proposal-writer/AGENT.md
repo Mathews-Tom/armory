@@ -153,7 +153,7 @@ Produce the structured proposal document using the Output Format below. Sections
 
 1. Invoke the `diagram` skill to generate a solution architecture diagram based on the technical approach.
 2. Embed the diagram in the Proposed Solution section.
-3. If the architecture diagram skill is unavailable, describe the architecture in a structured text block and note that a visual diagram can be added.
+3. If the `diagram` skill is unavailable, describe the architecture in a structured text block and note that a visual diagram can be added.
 
 ### Phase 6: Export
 

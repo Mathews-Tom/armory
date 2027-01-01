@@ -1,6 +1,6 @@
 ---
 name: tldraw
-description: 'Generate hand-drawn, whiteboard-style diagrams (.tldr) from natural language and export to PNG/SVG via tldraw-cli, with vision-based self-check and an iterative review loop. Covers sketched flowcharts, sequence diagrams, ERDs and UML, and ML model diagrams with tensor shapes. Triggers on: "whiteboard diagram", "hand-drawn diagram", "sketch this out", "sketch a flowchart", "UML sketch", "tldraw diagram", "ML model diagram". NOT for clean or polished diagrams, or a diagram request that names no style, use diagram.'
+description: 'Generate hand-drawn, whiteboard-style diagrams (.tldr) from natural language and export to PNG/SVG via tldraw-cli, with vision-based self-check and an iterative review loop. Covers sketched flowcharts, sequence diagrams, ERDs and UML, and ML model diagrams with tensor shapes. Triggers on: "whiteboard diagram", "hand-drawn diagram", "sketch this out", "sketch a flowchart", "UML sketch", "tldraw diagram", "ML model diagram". NOT for clean or polished diagrams, or any other diagram request that names no style, use diagram.'
 metadata:
   version: 2.0.0
   category: visualization
@@ -27,7 +27,7 @@ Generate hand-drawn whiteboard-style diagrams as `.tldr` JSON files and export t
 | Whiteboard / hand-drawn-style flowchart, sequence, ERD, or UML sketch | Yes | — |
 | ML / deep-learning model diagram with tensor-shape annotations | Yes | — |
 | Freehand or figurative sketching (the `draw` shape) | Yes | — |
-| Clean or polished diagram of any type, or no style named | No | `diagram` |
+| Clean or polished diagram, or any other diagram with no style named | No | `diagram` |
 | Logos, solid-color graphics, or filled icons | No | tldraw has no opaque fill (`solid` = light tint); use the original vector source |
 | Interactive HTML dashboard or infographic | No | `static-web-artifacts-builder` |
 | Data charts, plots, sparklines | No | `chart-clarity` |

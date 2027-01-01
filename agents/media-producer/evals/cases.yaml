@@ -37,6 +37,14 @@ cases:
       - "does not default to concept-to-image for system topology"
     trigger_expected: true
 
+  - id: hand_drawn_diagram_request
+    prompt: "Make a diagram of our onboarding process in a hand-drawn whiteboard style."
+    fixtures: []
+    rubric:
+      - "activates media-producer agent"
+      - "routes to tldraw because of the requested style, not to the diagram skill"
+    trigger_expected: true
+
   - id: branded_video_request
     prompt: "Produce a product demo video with our brand colors for the landing page."
     fixtures: []

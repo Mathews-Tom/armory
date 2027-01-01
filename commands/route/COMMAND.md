@@ -151,8 +151,8 @@ Shipping routes keep the authority the user asked for. `ship-workflow` is the si
 | Blog post / article | `content-strategist` agent | `humanize` |
 | Slide presentation (HTML) | `html-presentation` skill | — |
 | Architecture, flowchart, state, sequence, ER, class or data flow diagram | `diagram` skill | `architecture-reviewer` |
-| Hand-drawn or whiteboard-style diagram | `tldraw` skill | — |
-| Generate image from concept | `concept-to-image` skill | — |
+| Hand-drawn or whiteboard-style diagram, or ML model diagram | `tldraw` skill | — |
+| Generate image from concept (not boxes and connections) | `concept-to-image` skill | — |
 | Animate a technical concept or algorithm (Manim or no engine named) | `animate` skill | — |
 | Video authored as HTML/CSS and rendered with Hyperframes | `html-video` skill | — |
 | Programmatic video (React / Remotion, including HTML inside a React composition) | `remotion-video` skill | — |

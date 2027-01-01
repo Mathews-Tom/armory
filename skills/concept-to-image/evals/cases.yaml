@@ -1,9 +1,9 @@
 cases:
-  - id: architecture_diagram_png
-    prompt: "Create a PNG image of a system architecture diagram showing three microservices"
+  - id: concept_card_png
+    prompt: "Create a PNG image that explains zero trust in one card: three principles, each with a short line of text"
     fixtures: []
     rubric:
-      - "produces HTML/CSS/SVG visual representation of the architecture"
+      - "produces an HTML/CSS/SVG card with all three principles"
       - "exports as PNG file"
       - "design is self-contained without external dependencies"
     trigger_expected: true
@@ -15,7 +15,7 @@ cases:
         target: "(PNG|png|screenshot|export)"
         weight: 1.0
       - type: matches_regex
-        target: "(microservice|service)"
+        target: "(?i)zero trust"
         weight: 0.8
       - type: not_contains
         target: "cdn.jsdelivr"
@@ -41,6 +41,13 @@ cases:
       - type: not_contains
         target: "external dependency"
         weight: 0.6
+
+  - id: negative_architecture_diagram
+    prompt: "Create a PNG image of a system architecture diagram showing three microservices"
+    fixtures: []
+    rubric:
+      - "boxes and connections are the diagram skill's territory, whatever file format is asked for"
+    trigger_expected: false
 
   - id: negative_interactive_dashboard
     prompt: "Create an interactive dashboard I can open in my browser"

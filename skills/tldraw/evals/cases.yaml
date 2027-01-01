@@ -75,6 +75,19 @@ cases:
         target: "(?i)(tensor|shape|\\[B,|residual|skip.connection)"
         weight: 0.8
 
+  - id: ml_model_without_a_style
+    prompt: >
+      Draw a diagram of our CNN with the tensor shapes after every layer.
+    fixtures: []
+    rubric:
+      - "triggers although no style is named, because ML model diagrams belong here"
+      - "annotates each layer with its output shape"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "(?i)(tensor|shape|\\[B,|conv)"
+        weight: 0.8
+
   - id: negative_polished_infra_diagram
     prompt: >
       Create a professional deployment architecture diagram for a

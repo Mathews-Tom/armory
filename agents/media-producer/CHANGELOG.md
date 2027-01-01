@@ -2,7 +2,7 @@
 
 ## 1.3.0
 
-- `architecture-diagram` is now `diagram` (4.0.0, no alias). Flowcharts, state, sequence, ER and class diagrams route to it as well as architecture.
+- `architecture-diagram` is now `diagram` (4.0.0, no alias). Flowcharts, state, sequence, ER and class diagrams route to it as well as architecture. Hand-drawn, whiteboard and ML model diagrams route to `tldraw`.
 
 ## 1.2.0
 
