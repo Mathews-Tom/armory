@@ -30,10 +30,11 @@ from .icons import (
     IconLookup,
 )
 from .layout import box_evidence
-from .model import FLOW_TYPES, RELATION_TYPES, Spec
+from .model import FLOW_TYPES, RELATION_TYPES, SEQUENCE, Spec
 from .receipts import comparison_receipt, receipt as build_receipt, sha256
 from .pipeline import RenderResult, render
 from .routing import count_boxes, edge_label_box
+from .sequence import SequenceParts
 from .spec import SpecError, load_spec
 
 
@@ -49,12 +50,14 @@ def _extra_checks(spec: Spec | None) -> tuple[str, ...]:
     profile = ("profile",) if spec.profile is not None else ()
     if spec.type in FLOW_TYPES:
         return (*profile, "flow")
+    if spec.type == SEQUENCE:
+        return (*profile, "sequence")
     return (*profile, "relation") if spec.type in RELATION_TYPES else profile
 
 
 def _layout_report(spec: Spec, result: RenderResult) -> dict[str, object]:
     """Expose the exact boxes and waypoints used by SVG emission."""
-    return {
+    report: dict[str, object] = {
         "nodes": [
             {"id": node.id, "box": box_evidence(result.node_boxes[node.id])}
             for node in spec.nodes
@@ -100,6 +103,33 @@ def _layout_report(spec: Spec, result: RenderResult) -> dict[str, object]:
             }
             for routed in result.routed_edges
             for count, box in count_boxes(routed)
+        ],
+    }
+    if result.sequence is not None:
+        report["sequence"] = _sequence_report(result.sequence)
+    return report
+
+
+def _sequence_report(parts: SequenceParts) -> dict[str, object]:
+    """Describe the lifelines, activation bars and frames of a sequence diagram."""
+    return {
+        "lifelines": [
+            {"node": node_id, "box": box_evidence(box)}
+            for node_id, box in parts.lifelines.items()
+        ],
+        "activations": [
+            {"node": node_id, "box": box_evidence(box)} for node_id, box in parts.bars
+        ],
+        "frames": [
+            {
+                "block": frame.kind,
+                "box": box_evidence(frame.box),
+                "sections": [
+                    {"text": " ".join(part.lines), "box": box_evidence(part.text)}
+                    for part in frame.sections
+                ],
+            }
+            for frame in parts.frames
         ],
     }
 

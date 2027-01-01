@@ -29,6 +29,9 @@ SUBPROCESS_BAR = 8
 STATE_RADIUS = 10
 MARKER_SIZE = 28
 MAX_TERMINAL_RADIUS = 28
+ACTOR_FIGURE_W = 24
+ACTOR_FIGURE_H = 36
+ACTOR_TEXT_GAP = 4
 TABLE_SHAPES = tuple(
     shape for diagram_type in RELATION_TYPES for shape in DIAGRAM_SHAPES[diagram_type]
 )
@@ -85,7 +88,7 @@ def _breakable_pieces(text: str) -> list[str]:
     return pieces
 
 
-def _wrap(text: str, font_size: float, limit: float) -> list[str]:
+def wrap_text(text: str, font_size: float, limit: float) -> list[str]:
     """Break text into lines; a single word wider than the limit stays whole."""
     lines: list[str] = []
     for piece in _breakable_pieces(text):
@@ -99,8 +102,8 @@ def _wrap(text: str, font_size: float, limit: float) -> list[str]:
 def shape_text(node: Node) -> ShapeText:
     """Wrap a node's text to the width its shape reads best at."""
     limit = _DECISION_TEXT_LIMIT if node.shape == "decision" else _TEXT_LIMIT
-    label = _wrap(node.label, NODE_LABEL_FONT_SIZE, limit)
-    sublabel = _wrap(node.sublabel, NODE_SUBLABEL_FONT_SIZE, limit)
+    label = wrap_text(node.label, NODE_LABEL_FONT_SIZE, limit)
+    sublabel = wrap_text(node.sublabel, NODE_SUBLABEL_FONT_SIZE, limit)
     widths = [text_width(line, NODE_LABEL_FONT_SIZE) for line in label]
     widths += [text_width(line, NODE_SUBLABEL_FONT_SIZE) for line in sublabel]
     height = len(label) * LABEL_LINE_H + len(sublabel) * SUBLABEL_LINE_H
@@ -207,6 +210,9 @@ def node_size(
         return _even(max(table.width, across)), _even(max(table.height, down))
 
     text = shape_text(node)
+    if node.shape == "actor":
+        height = ACTOR_FIGURE_H + ACTOR_TEXT_GAP + text.height
+        return _even(max(ACTOR_FIGURE_W, text.width)), _even(height)
     if node.shape == "decision":
         # Text of w x h fits a diamond of W x H when w/W + h/H <= 1.
         text_w, text_h = text.width + _PADDING_X, text.height + 8

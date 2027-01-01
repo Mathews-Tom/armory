@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from html import escape
+
 from .connectors import DASHED_LINES, GLYPHS, edge_glyphs
 from .diagnostics import Diagnostic, SEVERITY_ERROR
 from .icons import IconRef
@@ -25,9 +28,27 @@ from .layout import (
     text_width,
     zone_ancestors,
 )
-from .model import ICON_SHAPE, MARKER_SHAPES, RELATION_TYPES, Edge, Node, Spec, Zone
-from .routing import RoutedEdge, count_boxes, edge_texts
+from .model import (
+    ICON_SHAPE,
+    MARKER_SHAPES,
+    RELATION_TYPES,
+    SEQUENCE,
+    Edge,
+    Node,
+    Spec,
+    Zone,
+)
+from .routing import (
+    EDGE_LABEL_LINE_H,
+    RoutedEdge,
+    count_boxes,
+    edge_label_box,
+    edge_texts,
+)
+from .sequence import FRAME_TAB_H, FRAME_TAB_W, Frame, SequenceParts
 from .shapes import (
+    ACTOR_FIGURE_H,
+    ACTOR_TEXT_GAP,
     DATA_SLANT,
     STATE_RADIUS,
     LABEL_LINE_H,
@@ -53,12 +74,13 @@ EDGE_COLORS = {
 
 CANVAS_COLOR = "#FAFAF8"
 TABLE_HEADER_COLOR = "#EEF1F5"
+FRAME_COLOR = "#6B7280"
 
 _FORBIDDEN_MARKERS = ("<image", "base64,", "<use ", "<use>")
 
 
 def _escape(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return escape(text, quote=True).replace("&#x27;", "'")
 
 
 def _fitted_node_font_size(text: str, preferred_size: float, box: Box) -> float | None:
@@ -211,6 +233,11 @@ def _outline_svg(node: Node, box: Box) -> str:
             return f'{dot}{radius:g}"/>'
         ring = f'<circle cx="{center_x:g}" cy="{center_y:g}" r="{radius - 0.75:g}" {paint}/>'
         return f'{ring}{dot}{radius - 5:g}"/>'
+    if node.shape == "actor":
+        return (
+            f'<circle cx="{center_x:g}" cy="{box.y + 7:g}" r="6" {paint}/>'
+            f'<path d="M{center_x:g},{box.y + 13:g} v11 m-11,-7 h22 m-11,7 l-9,11 m9,-11 l9,11" {paint} stroke-linecap="round"/>'
+        )
     if node.shape in ("decision", "choice"):
         corners = f"M{center_x:g},{box.y:g} L{box.x2:g},{center_y:g} L{center_x:g},{box.y2:g} L{box.x:g},{center_y:g} z"
         return f'<path d="{corners}" {paint}/>'
@@ -228,7 +255,12 @@ def _outline_svg(node: Node, box: Box) -> str:
 
 
 def _text_lines_svg(
-    lines: list[str], x: float, y: float, line_height: float, attributes: str
+    lines: Sequence[str],
+    x: float,
+    y: float,
+    line_height: float,
+    attributes: str,
+    anchor: str = "middle",
 ) -> str:
     if not lines:
         return ""
@@ -236,19 +268,22 @@ def _text_lines_svg(
         f'<tspan x="{x:g}" y="{y + index * line_height:g}">{_escape(line)}</tspan>'
         for index, line in enumerate(lines)
     )
-    return f'<text text-anchor="middle" {attributes}>{spans}</text>'
+    return f'<text text-anchor="{anchor}" {attributes}>{spans}</text>'
 
 
-def _shape_svg(node: Node, box: Box, source_badges: bool) -> str:
-    """Draw a flowchart or state node with its text centred inside the outline."""
+def _shape_svg(node: Node, box: Box, source_badges: bool, behind: str = "") -> str:
+    """Draw a node with its text inside the outline, or below an actor's figure."""
     source_ids = node.sources if source_badges else ()
     parts = [
         f'<g id="node-{_escape(node.id)}"{_source_attributes(source_ids)}',
+        behind,
         _outline_svg(node, box),
     ]
     if node.shape not in MARKER_SHAPES:
         text = shape_text(node)
         x, top = box.x + box.w / 2, box.y + (box.h - text.height) / 2
+        if node.shape == "actor":
+            top = box.y + ACTOR_FIGURE_H + ACTOR_TEXT_GAP
         parts.append(
             _text_lines_svg(
                 text.label,
@@ -335,6 +370,48 @@ def _column_style(node: Node, column: int) -> str:
     return f'font-size="{TABLE_ROW_FONT_SIZE:g}" fill="#6B7280"'
 
 
+def _lifeline_svg(node: Node, parts: SequenceParts) -> str:
+    """Draw a participant's lifeline and the bars that show when it is active."""
+    line = parts.lifelines[node.id]
+    drawn = f'<path d="M{line.x:g},{line.y:g} V{line.y2:g}" stroke="{node.color}" stroke-width="1" stroke-dasharray="5 4"/>'
+    for node_id, bar in parts.bars:
+        if node_id == node.id:
+            drawn += f'<rect x="{bar.x:g}" y="{bar.y:g}" width="{bar.w:g}" height="{bar.h:g}" fill="#FFFFFF" stroke="{node.color}" stroke-width="1.5"/>'
+    return drawn
+
+
+def _frame_svg(frame: Frame, number: int) -> str:
+    """Draw a block's border, its kind in the corner, and each section's condition."""
+    box = frame.box
+    corner = (
+        f"M{box.x:g},{box.y:g} h{FRAME_TAB_W:g} v{FRAME_TAB_H - 6:g} l-6,6 H{box.x:g} z"
+    )
+    parts = [
+        f'<g id="block-{number}">',
+        f'<rect x="{box.x:g}" y="{box.y:g}" width="{box.w:g}" height="{box.h:g}" fill="none" stroke="{FRAME_COLOR}"/>',
+        f'<path d="{corner}" fill="{TABLE_HEADER_COLOR}" stroke="{FRAME_COLOR}"/>',
+        f'<text x="{box.x + FRAME_TAB_W / 2 - 2:g}" y="{box.y + 13:g}" font-size="{EDGE_LABEL_FONT_SIZE:g}" font-weight="700" text-anchor="middle" fill="#1F2937">{frame.kind}</text>',
+    ]
+    for section in frame.sections:
+        if section.divider is not None:
+            parts.append(
+                f'<path d="M{box.x:g},{section.divider:g} H{box.x2:g}" stroke="{FRAME_COLOR}" stroke-dasharray="6 4"/>'
+            )
+        if section.lines != ("",):
+            parts.append(
+                _text_lines_svg(
+                    section.lines,
+                    section.text.x,
+                    section.text.y + EDGE_LABEL_FONT_SIZE,
+                    EDGE_LABEL_LINE_H,
+                    f'font-size="{EDGE_LABEL_FONT_SIZE:g}" fill="#374151"',
+                    "start",
+                )
+            )
+    parts.append("</g>")
+    return "".join(parts)
+
+
 def _zone_svg(zone: Zone, box: Box) -> str:
     return (
         f'<g id="zone-{_escape(zone.id)}">'
@@ -384,19 +461,30 @@ def _glyph_markers_svg(edges: list[Edge]) -> str:
     return "".join(parts)
 
 
-def _edge_svg(routed: RoutedEdge, source_badges: bool) -> str:
+def _edge_svg(routed: RoutedEdge, source_badges: bool, group_id: str) -> str:
     edge = routed.edge
     color = EDGE_COLORS.get(edge.type, EDGE_COLORS["default"])
     dash = _dash_attribute(edge.type)
     marker = _marker_attributes(edge)
     source_ids = edge.sources if source_badges else ()
-    parts = [
-        f'<g id="edge-{_escape(edge.src)}-{_escape(edge.dst)}"{_source_attributes(source_ids)}'
-    ]
+    parts = [f'<g id="{_escape(group_id)}"{_source_attributes(source_ids)}']
     parts.append(
         f'<path d="{routed.path_d}" fill="none" stroke="{color}" stroke-width="1.8"{dash} {marker}/>'
     )
-    if edge.label:
+    if routed.label_lines:
+        x, y = routed.label_pos
+        label = edge_label_box(routed)
+        parts.append(
+            _text_lines_svg(
+                routed.label_lines,
+                label.x + label.w / 2 if routed.label_centred else x,
+                y,
+                EDGE_LABEL_LINE_H,
+                f'font-size="{EDGE_LABEL_FONT_SIZE:g}" fill="{color}"',
+                "middle" if routed.label_centred else "start",
+            )
+        )
+    elif edge.label:
         x, y = routed.label_pos
         parts.append(
             f'<text x="{x:g}" y="{y:g}" font-size="{EDGE_LABEL_FONT_SIZE:g}" fill="{color}">{_escape(edge.label)}</text>'
@@ -406,8 +494,9 @@ def _edge_svg(routed: RoutedEdge, source_badges: bool) -> str:
             f'<text x="{box.x:g}" y="{box.y2:g}" font-size="{EDGE_LABEL_FONT_SIZE:g}" fill="{color}">{_escape(count)}</text>'
         )
     x, y = routed.label_pos
-    badge_y = y + SOURCE_BADGE_LINE_H if edge.label else y
-    parts.append(_source_badge(source_ids, x, badge_y, "start"))
+    if edge.label:
+        y = edge_label_box(routed).y2 + SOURCE_BADGE_LINE_H
+    parts.append(_source_badge(source_ids, x, y, "start"))
     parts.append("</g>")
     return "".join(parts)
 
@@ -435,6 +524,7 @@ def emit_svg(
     icons: dict[str, IconRef | None],
     diagnostics: list[Diagnostic],
     source_badges: bool = False,
+    sequence: SequenceParts | None = None,
 ) -> str:
     """Emit standalone editable SVG markup from computed layout and icons."""
     zone_by_id = {zone.id: zone for zone in spec.zones}
@@ -443,6 +533,10 @@ def emit_svg(
         *zone_boxes.values(),
         *(box for routed in routed_edges for _, box in edge_texts(routed)),
     ]
+    if sequence is not None:
+        all_extents += sequence.lifelines.values()
+        all_extents += (bar for _, bar in sequence.bars)
+        all_extents += (frame.box for frame in sequence.frames)
     right_edges = [box.x2 for box in all_extents]
     right_edges.append(MARGIN + text_width(spec.title, TITLE_FONT_SIZE))
     right_edges += [x for routed in routed_edges for x, _ in routed.points]
@@ -452,7 +546,10 @@ def emit_svg(
     height = round(max(bottom_edges) + MARGIN)
 
     edge_types = {edge.type for edge in spec.edges}
-    show_legend = len(edge_types) > 1 and spec.type not in RELATION_TYPES
+    show_legend = len(edge_types) > 1 and spec.type not in (
+        *RELATION_TYPES,
+        SEQUENCE,
+    )
     legend_height = 12 + len(edge_types) * 18 if show_legend else 0
     height += legend_height
 
@@ -482,11 +579,21 @@ def emit_svg(
         zone_boxes, key=lambda value: len(zone_ancestors(spec, value))
     ):
         parts.append(_zone_svg(zone_by_id[zone_id], zone_boxes[zone_id]))
-    for routed in routed_edges:
-        parts.append(_edge_svg(routed, source_badges))
+    if sequence is not None:
+        for number, frame in enumerate(sequence.frames, start=1):
+            parts.append(_frame_svg(frame, number))
+        for node in spec.nodes:
+            lifeline = _lifeline_svg(node, sequence)
+            box = node_boxes[node.id]
+            parts.append(_shape_svg(node, box, source_badges, lifeline))
+    for number, routed in enumerate(routed_edges, start=1):
+        edge = routed.edge
+        # Two participants often exchange several messages, so those are numbered.
+        group_id = f"message-{number}" if sequence else f"edge-{edge.src}-{edge.dst}"
+        parts.append(_edge_svg(routed, source_badges, group_id))
     for zone_id, zone_box in zone_boxes.items():
         parts.append(_zone_title_svg(zone_by_id[zone_id], zone_box))
-    for node in spec.nodes:
+    for node in spec.nodes if sequence is None else ():
         if node.shape in TABLE_SHAPES:
             parts.append(_table_svg(node, node_boxes[node.id], source_badges))
             continue

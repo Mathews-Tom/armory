@@ -2,7 +2,7 @@
 name: architecture-diagram
 description: 'Generate architecture diagrams as fully editable SVG with native AWS, Azure, and GCP icons for cloud diagrams, or hand-drawn generic icons for everything else. Optionally deliver a self-contained editable draw.io mxGraph companion. Deterministic layout computes zone nesting and orthogonal routing instead of hand-placed coordinates. Triggers on: "architecture diagram", "infra diagram", "system diagram", "deployment diagram", "topology diagram", "draw architecture", "AWS diagram", "Azure diagram", "GCP diagram", "cloud infrastructure diagram", "VPC diagram", "draw my AWS setup". Use when a user wants a static architecture diagram they can still edit afterward in Figma, Illustrator, Inkscape, or draw.io. NOT for architecture reviews, use architecture-reviewer.'
 metadata:
-  version: 3.2.0
+  version: 3.3.0
   category: visualization
   tags: [architecture, diagram, svg, aws, azure, gcp, cloud, icons]
   difficulty: intermediate
@@ -21,7 +21,7 @@ Produces standalone, fully editable `.svg` files: real inlined vector icons (AWS
 | "System topology diagram for docs" | **Yes** |
 | "I need to edit this diagram afterward in Figma" | **Yes** — this is the differentiator vs. every raster-output alternative |
 | Multi-cloud or hybrid (cloud + on-prem) diagram | **Yes** — mix `provider:` per node freely |
-| Flowchart, state, entity-relationship or class diagram requested from this skill, or to accompany its architecture diagram | **Yes** — set `type: flowchart`, `state`, `erd` or `class` |
+| Flowchart, state, entity-relationship, class or sequence diagram requested from this skill, or to accompany its architecture diagram | **Yes** — set `type: flowchart`, `state`, `erd`, `class` or `sequence` |
 | Interactive, click-through, or animated diagram | No — use `static-web-artifacts-builder` |
 | Hand-drawn / whiteboard-style sketch | No — use `tldraw` |
 | Data chart, plot, or dashboard | No — use `chart-clarity` |
@@ -33,7 +33,7 @@ Produces standalone, fully editable `.svg` files: real inlined vector icons (AWS
 Run the following commands from this skill directory (`skills/architecture-diagram` in a checkout).
 
 - `python3` with `pyyaml` installed (`uv run --with pyyaml python3 -m engine ...` if not already available).
-- **Node.js** on `PATH`, for layout. Layout uses the ELK engine (`elkjs`, one pinned file). Install it once per machine:
+- **Node.js** on `PATH`, for layout of every type except `sequence`. Layout uses the ELK engine (`elkjs`, one pinned file). Install it once per machine:
 
   ```bash
   python3 -m engine.fetch_layout    # ~1.6 MB, no npm needed
@@ -71,7 +71,7 @@ Run the following commands from this skill directory (`skills/architecture-diagr
    `deliver` stages the exact spec and candidate SVG beside the target, then atomically replaces every requested output only after every check passes. `--emit drawio` also delivers `diagram.drawio`; the JSON receipt's top-level `artifacts` list records the path, SHA-256, and byte count for each committed file. With `--verify-sources`, it atomically delivers `diagram.svg`, `diagram.drawio`, and `diagram.sources.json`; the SVG and draw.io output carry local `VERIFIED SRC n` badges, while the sidecar binds verified references to the delivered SVG digest. Caught write or replacement failures restore the prior bundle; process termination between replacements is outside that rollback contract.
 7. **Review a draw.io companion before handoff:**
    1. Open `diagram.drawio` in draw.io.
-   2. Confirm that zones, nodes, edges, and edge labels select independently. In an architecture diagram, so do each node's icon and label. A flowchart or state node is one native shape: double-click it to edit its text. An entity or class is a list whose rows select and edit separately.
+   2. Confirm that zones, nodes, edges, and edge labels select independently. In an architecture diagram, so do each node's icon and label. A flowchart or state node is one native shape: double-click it to edit its text. An entity or class is a list whose rows select and edit separately. A sequence participant is a native lifeline that carries its activation bars, and a block is a native frame.
    3. Move an edge label and save. The output preserves authored structure and initial computed placement; it does not promise round-trip SVG bytes or manual-route preservation.
 8. **Compare authored revisions when needed:**
    ```bash
@@ -86,8 +86,8 @@ Full schema and worked examples: `references/spec-format.md`. Summary:
 
 ```yaml
 title: string
-type: architecture | flowchart | state | erd | class   # default architecture; sets which node shapes are allowed
-direction: LR | TB        # default LR; TB for a flowchart or class diagram
+type: architecture | flowchart | state | erd | class | sequence   # default architecture; sets which node shapes are allowed
+direction: LR | TB        # default LR; TB for a flowchart or class diagram; not used by sequence
 provider: aws | azure | gcp | generic   # default provider for nodes that omit it
 profile: deployment-ownership             # opt-in blocking deployment checks
 sources:
@@ -107,6 +107,7 @@ nodes:
     shape: string          # flowchart: process | decision | terminal | data | subprocess
                            # state: state | start | end | choice
                            # class: class | interface | abstract | enum
+                           # sequence: participant | actor
     fields: [{name, type, key, references}]   # erd only
     attributes: [string]   # class only; also `methods`
     service: string        # architecture only; icon cache slug — see services-aws.yaml / services-azure.yaml / services-gcp.yaml
@@ -124,8 +125,14 @@ edges:
     label: string           # required for security-boundary crossings under deployment-ownership
     type: realtime | batch | event | control | default
                              # class: association | inheritance | realization | aggregation | composition | dependency
+                             # sequence: call | reply | async
     from_count: string       # erd (required) and class: 1, 0..1, 1..*, 0..*; also `to_count`
     sources: [source-id]     # optional declared source ids
+  - block: alt | par         # sequence only; each section: {label, edges}
+    sections: [...]
+  - block: opt | loop        # sequence only
+    label: string
+    edges: [...]
 ```
 
 ### Deployment ownership validation
@@ -312,6 +319,34 @@ edges:
   - {from: bank, to: method, type: realization}
 ```
 
+### Sequence diagram
+
+List participants under `nodes` from left to right, and messages under `edges` in the order they happen. Answer a `call` with a `reply`; the participant is drawn as active in between. Use `async` when the sender does not wait:
+
+```yaml
+type: sequence
+title: Checkout
+nodes:
+  - {id: customer, label: Customer, shape: actor}
+  - {id: api, label: Order API}
+  - {id: bank, label: Payment provider}
+  - {id: mail, label: Email service}
+edges:
+  - {from: customer, to: api, label: Place order}
+  - {from: api, to: api, label: Validate the basket}
+  - {from: api, to: bank, label: Charge card}
+  - {from: bank, to: api, label: result, type: reply}
+  - block: alt
+    sections:
+      - label: payment accepted
+        edges:
+          - {from: api, to: mail, label: Send receipt, type: async}
+          - {from: api, to: customer, label: Order confirmed, type: reply}
+      - label: payment declined
+        edges:
+          - {from: api, to: customer, label: Ask for another card, type: reply}
+```
+
 ### Vendor-neutral / on-prem
 
 Omit `service` (or set `provider: generic`) for nodes with no cloud icon — they render as a colored placeholder with the label's first letter:
@@ -333,7 +368,7 @@ edges:
 
 - Infer zone nesting from naming conventions (Region > VPC > Subnet, Resource Group > VNet > Subnet).
 - Default to `default` connection type and no legend when the user doesn't specify flow semantics.
-- Read a Mermaid `flowchart`, `stateDiagram`, `erDiagram` or `classDiagram` the user supplies as the source of nodes and connections, and write the spec from it. There is no importer.
+- Read a Mermaid `flowchart`, `stateDiagram`, `erDiagram`, `classDiagram` or `sequenceDiagram` the user supplies as the source of nodes and connections, and write the spec from it. There is no importer.
 - Default to `LR` direction for request/data-flow diagrams, `TB` for hierarchical or layered ones.
 - Use `provider: generic` and the hand-drawn icon set when no cloud provider is specified or the architecture is vendor-neutral.
 - Ask for clarification only when the component list or topology is fundamentally unclear — never when a single icon is missing (fall back per Unsupported above).
@@ -352,12 +387,14 @@ Every finding is a coded diagnostic carrying `code`, `severity`, `message`, `sub
 
 | Code | Meaning | Fix |
 |---|---|---|
-| `spec/*` | The spec is unanswerable: invalid YAML, no nodes, duplicate or missing ids, unknown zone/parent/edge endpoint, zone cycle, empty zone, or a shape or field its `type` does not draw | Each diagnostic's `supported_fixes` names the field to change |
+| `spec/*` | The spec is unanswerable: invalid YAML, no nodes, duplicate or missing ids, unknown zone/parent/edge endpoint, zone cycle, empty zone, a shape or field its `type` does not draw, or a malformed sequence block | Each diagnostic's `supported_fixes` names the field to change |
 | `flow/unlabelled-branch`, `flow/duplicate-branch`, `flow/single-branch` | A `decision` or `choice` has a way out without a label, two with the same label, or fewer than two (blocking) | Label each connection with its condition, or use another shape |
 | `flow/unreachable-node` | No connection leads to a node from a `start`, or from a `terminal` with a way out (blocking) | Add the missing connection, or give a second entry its own `start` or `terminal` |
 | `relation/missing-count`, `relation/count-contradicts-key` | An erd relationship lacks a count, or allows many where a foreign key points at one (blocking) | Set `from_count` and `to_count`; model many-to-many through an entity that holds both keys |
 | `relation/unknown-reference`, `relation/unlinked-reference` | A field's `references` names no existing field, or no relationship connects the two entities (blocking) | Correct the reference or add the relationship |
 | `relation/wrong-parent-line`, `relation/count-on-parent`, `relation/inheritance-loop` | A class uses inheritance where realization belongs or the reverse, puts a count on either, or inherits from itself (blocking) | Follow the diagnostic's fix |
+| `sequence/reply-without-call` | A `reply` has no open `call` from the participant it goes to (blocking) | Add the call, or send the message as `call` or `async` |
+| `sequence/unlabelled-section`, `sequence/duplicate-section` | A section of an `alt`, `opt` or `loop` has no condition, or two sections of an `alt` share one (blocking) | Set each section's `label` to its own condition |
 | `flow/into-start`, `flow/out-of-end` | A connection enters a `start` or leaves an `end` (blocking) | Connect the neighbouring state instead |
 | `icon/not-found` | The `service` slug is absent from that provider's cache, or the cache was never fetched | Use the exact slug from that provider's reference service map, or run `fetch_icons.py --provider <name>`; drop `service` to take the labeled placeholder deliberately |
 | `engine/node-missing` | No `node` command on `PATH`, or it does not start | Install or reinstall Node.js |
@@ -395,9 +432,10 @@ Report the SVG path, requested draw.io companion path, and any warning-severity 
 | `engine/pipeline.py` | Deterministic spec → SVG composition and render result. |
 | `engine/commands.py` | Validation, delivery, comparison receipts, staging, and CLI dispatch. |
 | `engine/elk.py`, `engine/elk_runner.js` | Spec → ELK graph → node, zone, and route geometry, through Node.js. |
+| `engine/sequence.py` | Sequence diagram layout: gaps between lifelines, then message rows, activation bars and frames. No Node.js. |
 | `engine/shapes.py` | Node sizes and outlines: how large each shape is and where a line meets it. |
 | `engine/connectors.py` | Line endings: arrows, diamonds, triangles and crow's feet. |
-| `engine/flow_checks.py`, `engine/relation_checks.py` | Logic checks for flowcharts and state diagrams, and for erd and class diagrams. |
+| `engine/flow_checks.py`, `engine/relation_checks.py`, `engine/sequence_checks.py` | Logic checks for flowcharts and state diagrams, for erd and class diagrams, and for sequence diagrams. |
 | `engine/fetch_layout.py` | Layout-engine installer; invoke with `python3 -m engine.fetch_layout`. |
 | `engine/fetch_icons.py` | Local icon-cache builder; invoke with `python3 -m engine.fetch_icons`. |
 | `engine/stencil2svg.py` | AWS/GCP stencil-to-SVG converter — internal. |

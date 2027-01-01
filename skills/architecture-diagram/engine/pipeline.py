@@ -25,10 +25,12 @@ from .elk import compute_layout
 from .flow_checks import check_flow
 from .icons import IconCacheError, IconLookup, IconRef
 from .layout import Box
-from .model import Spec
+from .model import SEQUENCE, Spec
 from .profile import check_deployment_profile
 from .relation_checks import check_relations
 from .routing import RoutedEdge
+from .sequence import SequenceParts, compute_sequence_layout
+from .sequence_checks import check_sequence
 from .svg import check_editability, emit_svg
 
 
@@ -40,6 +42,7 @@ class RenderResult:
     zone_boxes: dict[str, Box] = field(default_factory=dict)
     routed_edges: list[RoutedEdge] = field(default_factory=list)
     icons: dict[str, IconRef | None] = field(default_factory=dict)
+    sequence: SequenceParts | None = None
 
     @property
     def errors(self) -> list[Diagnostic]:
@@ -71,7 +74,12 @@ def render(
     diagnostics += check_deployment_profile(spec)
     diagnostics += check_flow(spec)
     diagnostics += check_relations(spec)
-    layout = compute_layout(spec)
+    diagnostics += check_sequence(spec)
+    sequence = None
+    if spec.type == SEQUENCE:
+        layout, sequence = compute_sequence_layout(spec)
+    else:
+        layout = compute_layout(spec)
     node_boxes, zone_boxes = layout.node_boxes, layout.zone_boxes
     routed_edges = layout.routed_edges
     diagnostics += check_layout(spec, node_boxes, zone_boxes)
@@ -102,6 +110,7 @@ def render(
         icons,
         diagnostics,
         source_badges,
+        sequence,
     )
     diagnostics += check_editability(svg)
     diagnostics = apply_quality_profile(suppress_derived(diagnostics), quality)
@@ -112,4 +121,5 @@ def render(
         zone_boxes=zone_boxes,
         routed_edges=routed_edges,
         icons=icons,
+        sequence=sequence,
     )

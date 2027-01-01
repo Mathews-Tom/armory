@@ -209,6 +209,26 @@ cases:
         target: "(?i)interface"
         weight: 0.8
 
+  - id: sequence_with_branches
+    prompt: "Use the architecture-diagram skill to draw our login as an editable SVG sequence diagram: the user submits a password to the web app, the web app asks the auth service, the auth service looks the user up in its database, then either returns a session or an error, and a login event is published without waiting"
+    fixtures: []
+    rubric:
+      - "The spec sets type: sequence and lists the messages in the order they happen"
+      - "Every answer is a type: reply to an earlier call, and the login event is type: async"
+      - "Success and failure are two labelled sections of one alt block"
+      - "A sequence/* finding is fixed in the spec, never delivered around"
+    trigger_expected: true
+    assertions:
+      - type: matches_regex
+        target: "<svg[^>]*xmlns=\"http://www\\.w3\\.org/2000/svg\""
+        weight: 1.0
+      - type: matches_regex
+        target: "(?i)auth"
+        weight: 0.8
+      - type: matches_regex
+        target: ">alt<"
+        weight: 0.8
+
   - id: negative_architecture_review
     prompt: "Review the architecture of our system for flaws"
     fixtures: []

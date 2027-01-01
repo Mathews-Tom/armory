@@ -5,9 +5,9 @@ The input to `python3 -m engine` is a small YAML file. This is the complete sche
 ## Top level
 
 ```yaml
-type: architecture | flowchart | state | erd | class   # optional, default architecture
+type: architecture | flowchart | state | erd | class | sequence   # optional, default architecture
 title: string              # optional; omit for no title bar
-direction: LR | TB         # optional, default LR (TB when type is flowchart or class)
+direction: LR | TB         # optional, default LR (TB when type is flowchart or class); an error when type is sequence
 provider: aws | azure | gcp | generic   # optional, default generic — sets the default for nodes that omit their own provider
 profile: deployment-ownership            # optional; opt-in deployment validation
 sources: [...]              # optional authored source declarations
@@ -41,10 +41,12 @@ Text fields are read as written: `label: yes`, `label: 404` and `id: 1` stay tex
 | | `interface` | Table marked «interface» | An interface |
 | | `abstract` | Table with an italic name | An abstract class |
 | | `enum` | Table marked «enumeration» | A fixed set of values, listed under `attributes` |
+| `sequence` | `participant` | Rectangle above a lifeline | A service, component or system that exchanges messages |
+| | `actor` | Stick figure above a lifeline | A person |
 
-Flowchart and state nodes grow to fit their `label` and `sublabel`, which wrap between words. Entities and classes grow to fit their longest row. `color` sets the outline. Only architecture nodes have an icon, so `service` is an error elsewhere, as are `label`, `sublabel` and `sources` on `start`, `end` and `choice`. `profile` applies to architecture diagrams only.
+Flowchart and state nodes and sequence participants grow to fit their `label` and `sublabel`, which wrap between words. Entities and classes grow to fit their longest row. `color` sets the outline. Only architecture nodes have an icon, so `service` is an error elsewhere, as are `label`, `sublabel` and `sources` on `start`, `end` and `choice`. `profile` applies to architecture diagrams only.
 
-Zones group steps, states, tables or classes, for example by team, database schema or package. A connection always joins two nodes, never a zone.
+Zones group steps, states, tables, classes or participants, for example by team, database schema or package. A connection always joins two nodes, never a zone.
 
 Flowcharts and state diagrams also get blocking `flow/*` checks: labelled and distinct branches, no connection into a `start` or out of an `end`, and every node reachable. Reachability starts from `start` nodes, or from `terminal` nodes with a way out. A diagram with neither is treated as an excerpt and not checked for it.
 
@@ -109,6 +111,56 @@ The edge `type` sets the line and its ending:
 A parent is placed before its children, so it is on top in a `TB` diagram, whatever other lines connect them. Only zones that depend on each other in both directions can prevent this. `from_count` and `to_count` are optional and written next to each end: a number, a range such as `2..5`, or `0..*`. Quote a lone `"*"`.
 
 Blocking checks: a class implements an interface through `realization` and any other parent through `inheritance`, neither has counts, and no class inherits from itself.
+
+### Sequence diagrams
+
+```yaml
+type: sequence
+nodes:
+  - {id: user, label: Customer, shape: actor}
+  - {id: api, label: Order API}
+  - {id: bank, label: Bank}
+edges:
+  - {from: user, to: api, label: Place order}
+  - block: loop
+    label: up to 3 times
+    edges:
+      - {from: api, to: bank, label: Charge card}
+      - {from: bank, to: api, label: result, type: reply}
+  - block: alt
+    sections:
+      - label: accepted
+        edges:
+          - {from: api, to: user, label: Order confirmed, type: reply}
+      - label: declined
+        edges:
+          - {from: api, to: user, label: Card declined, type: reply}
+```
+
+`nodes` are the participants, drawn from left to right in the order listed. `edges` are the messages, drawn from top to bottom in the order listed. Participants of one zone are drawn next to each other, even when they are listed apart. Connecting a participant to itself draws its own work. Long labels wrap. This type has no `direction`.
+
+The edge `type` says who waits:
+
+| `type` | Meaning | Drawn as |
+|---|---|---|
+| `call` (default) | The sender waits for an answer | Filled arrow |
+| `reply` | The answer to an earlier `call` | Dashed, open arrow |
+| `async` | The sender carries on | Open arrow |
+
+A participant is drawn as active, with a bar on its lifeline, from a `call` to its `reply`. A call without a reply draws no bar.
+
+A `block` takes the place of a message and frames the messages inside it:
+
+| `block` | Use for | Written with |
+|---|---|---|
+| `alt` | One of several branches | `sections`, two or more, each with its condition as `label` and its own `edges` |
+| `par` | Branches that run at the same time | `sections`, two or more; `label` is optional |
+| `opt` | Messages that run only under a condition | `label` and `edges` |
+| `loop` | Repeated messages | `label`, such as the exit condition, and `edges` |
+
+Blocks can be nested, up to six inside one another. A block needs at least one message in every section, so write a branch where nothing happens as `opt`.
+
+Blocking checks: every `reply` answers an open `call` in the opposite direction, every section of an `alt`, `opt` or `loop` has a condition, and no two sections of an `alt` share one. Each section of an `alt` can answer a call made before the block. A `reply` after the block can answer it too, for when no branch applied. A call that a `loop` leaves open can be answered more than once.
 
 ### Deployment ownership profile
 
@@ -189,12 +241,12 @@ An edge referencing a node id that doesn't exist in `nodes` is a spec error. Edg
 
 Under `profile: deployment-ownership`, a labeled cross-security-zone edge names the mechanism used at that boundary. The profile rejects an empty or whitespace-only label; it does not infer one from `type`, a service name, or endpoint labels.
 
-In a class diagram, `type` takes the values under Class diagrams instead. An erd has one kind of line, so leave `type` out. For every other diagram, `type` drives both the connector's color/style and whether a legend renders — see the connection type table in `SKILL.md`. Cycles are fine: a loop starts at the node nothing else leads into, or at its first entry in `nodes`, and the connection that closes it is routed back around the diagram. Zones that connect in both directions form a loop too, so one of those connections runs backwards even when no single node repeats.
+In a class or sequence diagram, `type` takes the values under Class diagrams or Sequence diagrams instead. An erd has one kind of line, so leave `type` out. For every other diagram, `type` drives both the connector's color/style and whether a legend renders — see the connection type table in `SKILL.md`. Cycles are fine: a loop starts at the node nothing else leads into, or at its first entry in `nodes`, and the connection that closes it is routed back around the diagram. Zones that connect in both directions form a loop too, so one of those connections runs backwards even when no single node repeats.
 
 ## Compare two specifications
 
 Run `python3 -m engine compare base.yaml head.yaml` to emit a deterministic JSON receipt. It matches nodes by their authored `id` and edges by their authored `id`; rendering hashes, generated geometry, labels-as-identifiers, and endpoint-pair matching never participate.
-Each node or edge is `added`, `removed`, `unchanged`, or has one or more statuses from disjoint authored field groups: node semantic fields produce `changed`, node `zone` produces `moved`, edge semantic fields (`label`, `type`, `from_count`, `to_count`) produce `changed`, and edge endpoints (`from`, `to`) produce `rerouted`. `changed_fields` records the exact JSON-pointer paths and before/after authored values.
+Each node or edge is `added`, `removed`, `unchanged`, or has one or more statuses from disjoint authored field groups: node semantic fields produce `changed`, node `zone` produces `moved`, edge semantic fields (`label`, `type`, `from_count`, `to_count`, `block`) produce `changed`, and edge endpoints (`from`, `to`) produce `rerouted`. In a sequence diagram, `block` names the blocks around a message, as in `alt [paid] > loop [retry]`, and a message that moved up or down is `reordered`, with the message before it in each specification under `/after` when the two differ. `changed_fields` records the exact JSON-pointer paths and before/after authored values.
 
 Every receipt includes this limitation: `Authored specification only; no runtime impact, causality, risk, or merge safety is inferred.`
 
@@ -208,7 +260,7 @@ Verification uses only direct local Git object reads. It neither copies source b
 
 ## What the renderer computes for you (don't set these)
 
-There is deliberately no `x`, `y`, `width`, or `height` field anywhere in the spec. Layout — node positions, zone boxes, connector routes and label positions — is computed by the pinned ELK layered algorithm (`engine/elk.py`), so the same spec always produces the same drawing. This is a deliberate design choice: prior art in this space asks the model to compute pixel coordinates by hand and self-check them against a long list of prose rules ("no edge crosses an unrelated icon," "align nodes so edges are straight"). That's fragile. Author the graph structure; let the code place it.
+There is deliberately no `x`, `y`, `width`, or `height` field anywhere in the spec. Layout — node positions, zone boxes, connector routes and label positions — is computed by the pinned ELK layered algorithm (`engine/elk.py`), or by `engine/sequence.py` for sequence diagrams, so the same spec always produces the same drawing. This is a deliberate design choice: prior art in this space asks the model to compute pixel coordinates by hand and self-check them against a long list of prose rules ("no edge crosses an unrelated icon," "align nodes so edges are straight"). That's fragile. Author the graph structure; let the code place it.
 
 ## Minimal valid spec
 

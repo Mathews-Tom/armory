@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 ARCHITECTURE = "architecture"
+SEQUENCE = "sequence"
 ICON_SHAPE = "icon"
 
 # The shapes each diagram type accepts; the first is its default.
@@ -14,12 +15,13 @@ DIAGRAM_SHAPES = {
     "state": ("state", "start", "end", "choice"),
     "erd": ("entity",),
     "class": ("class", "interface", "abstract", "enum"),
+    SEQUENCE: ("participant", "actor"),
 }
 FLOW_TYPES = ("flowchart", "state")
 RELATION_TYPES = ("erd", "class")
 
-# The line types a relation diagram accepts; the first is its default.
-RELATION_LINES = {
+# The line types these diagrams accept; the first is the default.
+DIAGRAM_LINES = {
     "erd": ("relationship",),
     "class": (
         "association",
@@ -29,11 +31,15 @@ RELATION_LINES = {
         "composition",
         "dependency",
     ),
+    SEQUENCE: ("call", "reply", "async"),
 }
 # Lines that point from a child to its parent, which is placed first.
 PARENT_LINES = ("inheritance", "realization")
 # Fixed symbols that have no room for text.
 MARKER_SHAPES = ("start", "end", "choice")
+# Blocks with one section, and blocks with two or more.
+SINGLE_BLOCKS = ("opt", "loop")
+SPLIT_BLOCKS = ("alt", "par")
 
 
 @dataclass(frozen=True)
@@ -95,6 +101,26 @@ class Edge:
     dst_count: str = ""
 
 
+@dataclass(frozen=True)
+class Section:
+    """Messages that run under one condition."""
+
+    label: str
+    steps: tuple[Step, ...]
+
+
+@dataclass(frozen=True)
+class Block:
+    """A framed part of a sequence: a choice, an option, a loop or parallel work."""
+
+    kind: str
+    sections: tuple[Section, ...]
+
+
+# One entry of a sequence: the index of a message in `Spec.edges`, or a block.
+Step = int | Block
+
+
 @dataclass
 class Spec:
     title: str
@@ -106,3 +132,4 @@ class Spec:
     profile: str | None = None
     sources: list[SourceReference] = field(default_factory=list)
     type: str = ARCHITECTURE
+    steps: tuple[Step, ...] = ()
