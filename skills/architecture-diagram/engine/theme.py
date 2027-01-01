@@ -160,6 +160,8 @@ def customised(base: Theme, colors: Mapping[str, str]) -> Theme:
     theme = replace(base, **fields)
     backgrounds = (theme.canvas, theme.surface, theme.header)
     zone = colors.get("zone")
+    outlines = {kind: zone or stroke for kind, (_, stroke) in base.zone_kinds.items()}
+    outlines["generic"] = theme.zone
     return replace(
         theme,
         badge=max(
@@ -168,7 +170,7 @@ def customised(base: Theme, colors: Mapping[str, str]) -> Theme:
         ),
         lines={**base.lines, "default": colors.get("line", base.lines["default"])},
         zone_kinds={
-            kind: (mix(theme.canvas, zone or stroke, _ZONE_TINT), zone or stroke)
-            for kind, (_, stroke) in base.zone_kinds.items()
+            kind: (mix(theme.canvas, stroke, _ZONE_TINT), stroke)
+            for kind, stroke in outlines.items()
         },
     )

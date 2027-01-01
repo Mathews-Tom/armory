@@ -9,7 +9,6 @@ from dataclasses import asdict
 
 from .model import SEQUENCE, Block, Spec, Step
 from .spec import SpecError, _spec_error
-from .theme import LIGHT
 
 _NODE_SEMANTIC_FIELDS = (
     "label",
@@ -60,8 +59,7 @@ def _canonical_nodes(spec: Spec) -> dict[str, dict[str, object]]:
             "fields": [asdict(field) for field in node.fields],
             "attributes": list(node.attributes),
             "methods": list(node.methods),
-            # The theme supplies a colour left out, so a new theme edits no node.
-            "color": LIGHT.node if node.color == spec.theme.node else node.color,
+            "color": node.color if node.own_color else None,
             "provider": node.provider,
             "owner": node.owner,
             "external": node.external,

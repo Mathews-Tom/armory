@@ -150,6 +150,8 @@ class TestCustomTheme:
         [
             # `control` and `event` lines would be too pale here, but none is drawn.
             ('{canvas: "#F0F0F0", muted: "#555555"}', "{id: a}, {id: b}"),
+            # No second line, field type or frame is drawn in `muted`.
+            ('{base: dark, muted: "#0F172A"}', "{id: a}, {id: b}"),
             # Official colours of AWS and GCP services.
             ("dark", '{id: a, color: "#232F3E"}, {id: b, color: "#FFCA28"}'),
         ],
@@ -159,6 +161,16 @@ class TestCustomTheme:
             _codes(f"theme: {theme}\nnodes: [{nodes}]\nedges: [{{from: a, to: b}}]")
             == []
         )
+
+    def test_region_title_unreadable_in_drawio_is_refused(self) -> None:
+        text = (
+            'theme: {canvas: "#292929", surface: "#292929", text: "#FFFFFF", zone: "#CCAAFF"}\n'
+            "type: flowchart\nzones: [{id: z, kind: region}]\n"
+            'nodes: [{id: a, zone: z, color: "#FFFFFF"}]'
+        )
+
+        assert _codes(text) == []
+        assert _codes(text.replace(', zone: "#CCAAFF"', "")) != []
 
     def test_white_icon_on_a_white_tile_is_refused(self) -> None:
         text = 'theme: dark\nnodes: [{id: a, service: database, color: "#F1F5F9"}]'
@@ -229,11 +241,28 @@ def test_compare_reports_a_changed_highlight() -> None:
     ]
 
 
-def test_compare_does_not_report_a_theme_as_a_node_change() -> None:
-    base = "nodes: [{id: a}]"
-    (node,) = compare_specs(load_spec(base), load_spec(f"theme: dark\n{base}"))["nodes"]
+@pytest.mark.parametrize(
+    ("base", "head", "status"),
+    [
+        ("nodes: [{id: a}]", "theme: dark\nnodes: [{id: a}]", "unchanged"),
+        (
+            'nodes: [{id: a, color: "#7C8BA1"}]',
+            'theme: dark\nnodes: [{id: a, color: "#7C8BA1"}]',
+            "unchanged",
+        ),
+        (
+            "theme: dark\nnodes: [{id: a}]",
+            'theme: dark\nnodes: [{id: a, color: "#3A3A3A"}]',
+            "changed",
+        ),
+    ],
+)
+def test_compare_reports_only_authored_colors(
+    base: str, head: str, status: str
+) -> None:
+    (node,) = compare_specs(load_spec(base), load_spec(head))["nodes"]
 
-    assert node["status"] == ["unchanged"]
+    assert node["status"] == [status]
 
 
 PNG = b"\x89PNG\r\n\x1a\n...IEND\xaeB`\x82"
@@ -335,7 +364,7 @@ class TestPreview:
 
         assert code == 2
         assert png.read_bytes() == b"earlier"
-        assert not list(tmp_path.glob("*.tmp"))
+        assert not list(tmp_path.glob(".diagram-preview-*"))
 
     def test_termination_stops_the_converter(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

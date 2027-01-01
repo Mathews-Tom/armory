@@ -852,6 +852,7 @@ def load_spec(text: str) -> Spec:
                 sublabel=_text_or(raw, "sublabel", ""),
                 zone=raw.get("zone"),
                 color=_parse_color(raw, theme),
+                own_color="color" in raw,
                 provider=raw.get("provider", provider),
                 owner=raw.get("owner"),
                 external=raw.get("external", False),

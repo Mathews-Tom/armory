@@ -82,6 +82,8 @@ class Node:
     attributes: tuple[str, ...] = ()
     methods: tuple[str, ...] = ()
     highlight: bool = False
+    # Whether the spec sets `color`; otherwise it is the theme's.
+    own_color: bool = False
 
 
 @dataclass

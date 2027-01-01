@@ -7,7 +7,7 @@
 - New `preview` command turns a delivered SVG into a PNG, and the workflow now has the agent look at it before handing the diagram over.
 - New blocking `theme/low-contrast` finding for dark and custom themes, and a `theme/too-many-highlights` warning past two.
 - A node `color` must be `#RGB` or `#RRGGBB`, as documented; anything else, such as `red`, reports `spec/invalid-color`. An unquoted `color: #8C4FFF`, which YAML reads as blank, used to drop the outline or icon tile.
-- `compare` reports a changed `highlight`.
+- `compare` reports a changed `highlight`, and a `color` the spec leaves out as `null` instead of the default color.
 
 ## 3.3.0
 

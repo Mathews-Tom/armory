@@ -6,7 +6,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from .diagnostics import SEVERITY_ERROR, SEVERITY_WARNING, Diagnostic
-from .model import ICON_SHAPE, Block, Spec
+from .model import (
+    DIAGRAM_LINES,
+    ICON_SHAPE,
+    MARKER_SHAPES,
+    Block,
+    Node,
+    Spec,
+)
 from .shapes import TABLE_SHAPES
 from .theme import LIGHT, THEME_COLORS, Theme, contrast
 
@@ -57,36 +64,61 @@ def theme_pairs(theme: Theme) -> Iterator[Pair]:
     for edge_type, color in theme.lines.items():
         name = "line" if edge_type == "default" else f"{edge_type} line"
         yield Pair(name, color, *canvas, LINE_CONTRAST)
+    # draw.io fills zones and tells their kinds apart by color.
+    for kind, (fill, outline) in theme.zone_kinds.items():
+        yield Pair(f"{kind} zone", outline, "zone fill", fill, LINE_CONTRAST)
 
 
-def _drawn(spec: Spec) -> tuple[set[str], set[str]]:
-    """Name the theme colours and backgrounds this diagram uses."""
-    shapes = [node for node in spec.nodes if node.shape != ICON_SHAPE]
-    tables = [node for node in shapes if node.shape in TABLE_SHAPES]
-    framed = any(isinstance(step, Block) for step in spec.steps)
-    line_types = {
-        edge.type if edge.type in spec.theme.lines else "default" for edge in spec.edges
-    }
-    used = {
-        "text": True,
-        "muted": True,
-        "detail": framed or len(line_types) > 1,
-        "badge": any(node.sources for node in spec.nodes)
-        or any(edge.sources for edge in spec.edges),
-        "node": any(n.color == spec.theme.node and not n.highlight for n in shapes),
-        "accent": any(node.highlight for node in spec.nodes),
-        "zone": bool(spec.zones),
-    }
-    names = {name for name, drawn in used.items() if drawn}
-    names |= {"line" if kind == "default" else f"{kind} line" for kind in line_types}
-    behind = {
-        "canvas": True,
-        "surface": bool(shapes),
-        "header": bool(tables) or framed,
-        "highlight": any(node.highlight for node in shapes),
-        "highlighted header": any(node.highlight for node in tables),
-    }
-    return names, {name for name, drawn in behind.items() if drawn}
+def _outline_backgrounds(node: Node) -> tuple[str, ...]:
+    """Name what lies on either side of a shape's outline."""
+    return ("canvas",) if node.shape == "start" else ("canvas", "surface")
+
+
+def _drawn_for_node(node: Node, theme: Theme) -> Iterator[tuple[str, str]]:
+    """Yield each theme colour a node draws, with the background it is drawn on."""
+    place = "highlight" if node.highlight else "surface"
+    if node.shape in (ICON_SHAPE, "actor"):
+        place = "canvas"
+    elif node.shape in TABLE_SHAPES:
+        place = "highlighted header" if node.highlight else "header"
+    if node.shape not in MARKER_SHAPES:
+        yield "text", place
+    if node.sublabel or node.shape in ("interface", "enum"):
+        yield "muted", place
+    if node.sources:
+        yield "badge", place
+    if node.fields or node.attributes or node.methods:
+        yield "text", "surface"
+    if any(field.type for field in node.fields):
+        yield "muted", "surface"
+    if node.shape == ICON_SHAPE:
+        if node.highlight:
+            yield "accent", "canvas"
+    elif node.highlight or node.color == theme.node:
+        name = "accent" if node.highlight else "node"
+        yield from ((name, behind) for behind in _outline_backgrounds(node))
+
+
+def _drawn(spec: Spec) -> Iterator[tuple[str, str]]:
+    """Yield each theme colour the diagram draws, with the background behind it."""
+    if spec.title:
+        yield "text", "canvas"
+    for node in spec.nodes:
+        yield from _drawn_for_node(node, spec.theme)
+    for zone in spec.zones:
+        yield "zone", "canvas"
+        yield f"{zone.kind} zone", "zone fill"
+    for edge in spec.edges:
+        known = edge.type in spec.theme.lines and edge.type != "default"
+        yield f"{edge.type} line" if known else "line", "canvas"
+        if edge.sources:
+            yield "badge", "canvas"
+    if any(isinstance(step, Block) for step in spec.steps):
+        yield "text", "header"
+        yield "muted", "canvas"
+        yield "detail", "canvas"
+    if spec.type not in DIAGRAM_LINES and len({edge.type for edge in spec.edges}) > 1:
+        yield "detail", "canvas"
 
 
 def _low_contrast(
@@ -119,13 +151,17 @@ _SET_BY = {
     "detail": "text",
     "highlight": "accent",
     "highlighted header": "accent",
+    "generic zone": "zone",
+    "region zone": "zone",
+    "security zone": "zone",
+    "zone fill": "canvas",
 }
 
 
 def _check_theme_colors(spec: Spec) -> Iterator[Diagnostic]:
-    names, backgrounds = _drawn(spec)
+    drawn = set(_drawn(spec))
     for pair in theme_pairs(spec.theme):
-        if pair.readable or pair.name not in names or pair.behind not in backgrounds:
+        if pair.readable or (pair.name, pair.behind) not in drawn:
             continue
         keys = [_SET_BY.get(name, name) for name in (pair.name, pair.behind)]
         keys = list(dict.fromkeys(key for key in keys if key in THEME_COLORS))
@@ -145,9 +181,10 @@ def _check_node_colors(spec: Spec) -> Iterator[Diagnostic]:
         elif node.highlight or node.color == theme.node:
             continue
         else:
+            backgrounds = {"canvas": theme.canvas, "surface": theme.surface}
             pairs = [
-                Pair("color", node.color, "canvas", theme.canvas, LINE_CONTRAST),
-                Pair("color", node.color, "surface", theme.surface, LINE_CONTRAST),
+                Pair("color", node.color, behind, backgrounds[behind], LINE_CONTRAST)
+                for behind in _outline_backgrounds(node)
             ]
         for pair in pairs:
             if not pair.readable:

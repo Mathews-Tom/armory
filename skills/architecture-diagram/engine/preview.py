@@ -150,12 +150,12 @@ def _converter() -> tuple[_Converter, str]:
 
 def _replace(source: Path, target: Path) -> None:
     """Put a finished file in place at once, so a failed copy leaves the old one."""
-    copy = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    try:
+    with tempfile.TemporaryDirectory(
+        prefix=".diagram-preview-", dir=target.parent
+    ) as stage:
+        copy = Path(stage) / "preview.png"
         shutil.copyfile(source, copy)
         os.replace(copy, target)
-    finally:
-        copy.unlink(missing_ok=True)
 
 
 def write_preview(svg_path: Path, png_path: Path) -> tuple[int, int, float]:
