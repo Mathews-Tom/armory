@@ -1,5 +1,16 @@
 # Changelog — Architecture Diagram
 
+## 3.3.0
+
+- New `type: sequence`: participants and actors exchange `call`, `reply` and `async` messages down the page. A participant is drawn as active from a call to its reply.
+- New `block` entries inside `edges` frame alternatives, parallel work, options and loops, and can be nested.
+- New blocking `sequence/*` findings: a reply that answers no call, and a branch, option or loop without its own condition.
+- Sequence diagrams need neither Node.js nor the layout engine.
+- draw.io companions use its native lifelines, activation bars and frames.
+- `compare` reports messages that moved up or down or changed block.
+- A connection `type` of `call`, `reply` or `async` is refused in other diagrams instead of drawing a line without an arrow.
+- An entry in `edges` that is not a mapping reports `spec/invalid-edge` instead of ending in a traceback.
+
 ## 3.2.0
 
 - New `type: erd`: entities with typed fields and primary, foreign and unique keys, joined by relationships whose `from_count` and `to_count` are drawn as crow's feet.

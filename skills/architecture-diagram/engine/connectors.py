@@ -27,6 +27,10 @@ class EndGlyph:
 
 
 GLYPHS = {
+    # The outline's mitred corner reaches past the path, so the tip stops short.
+    "filled-arrow": EndGlyph(
+        10, "M0.5,-4.2 L8.3,0 L0.5,4.2 z", "line", "block", 10, drawio_filled=True
+    ),
     "open-arrow": EndGlyph(10, "M0,0 H10 M3,-5 L10,0 L3,5", "none", "open", 10),
     "triangle": EndGlyph(14, "M0,-7 L14,0 L0,7 z", "canvas", "block", 14),
     "diamond": EndGlyph(20, "M0,0 L10,-5 L20,0 L10,5 z", "canvas", "diamondThin", 20),
@@ -66,8 +70,11 @@ _LINE_GLYPHS = {
     "realization": (None, "triangle"),
     "aggregation": ("diamond", None),
     "composition": ("filled-diamond", None),
+    "call": (None, "filled-arrow"),
+    "reply": (None, "open-arrow"),
+    "async": (None, "open-arrow"),
 }
-DASHED_LINES = ("batch", "dependency", "realization")
+DASHED_LINES = ("batch", "dependency", "realization", "reply")
 
 
 def edge_glyphs(edge: Edge) -> tuple[str | None, str | None] | None:

@@ -28,13 +28,17 @@ from .layout import (
 from .model import ICON_SHAPE, MARKER_SHAPES, Edge, Node, Spec, Zone
 from .pipeline import RenderResult, without_sources
 from .routing import (
+    EDGE_LABEL_LINE_H,
     Point,
     RoutedEdge,
     count_boxes,
     edge_label_box,
     edge_text_box,
 )
+from .sequence import FRAME_TAB_H, FRAME_TAB_W, Frame
 from .shapes import (
+    ACTOR_FIGURE_H,
+    ACTOR_FIGURE_W,
     DATA_SLANT,
     STATE_RADIUS,
     SUBPROCESS_BAR,
@@ -47,7 +51,7 @@ from .shapes import (
     table_layout,
     terminal_radius,
 )
-from .svg import EDGE_COLORS, TABLE_HEADER_COLOR
+from .svg import EDGE_COLORS, FRAME_COLOR, TABLE_HEADER_COLOR
 
 _MXFILE_ID = "architecture-diagram"
 _ROOT_ID = "0"
@@ -278,10 +282,118 @@ def _row_value(node: Node, row: tuple[str, ...]) -> str:
     return "&nbsp;&nbsp;".join(parts)
 
 
+def _cell_boxes(spec: Spec, result: RenderResult) -> dict[str, Box]:
+    """Return the box of each node's cell; a participant's includes its lifeline."""
+    if result.sequence is None:
+        return result.node_boxes
+    cells = {}
+    for node in spec.nodes:
+        head, line = result.node_boxes[node.id], result.sequence.lifelines[node.id]
+        width = ACTOR_FIGURE_W if node.shape == "actor" else head.w
+        cells[node.id] = Box(line.x - width / 2, head.y, width, line.y2 - head.y)
+    return cells
+
+
+def _append_participant(
+    root: ElementTree.Element,
+    node: Node,
+    result: RenderResult,
+    cell_box: Box,
+    parent_id: str,
+    parent: Box | None,
+    badge: bool,
+) -> None:
+    """Add a participant as draw.io's own lifeline, with its activation bars."""
+    assert result.sequence is not None
+    node_id = _cell_id("node", node.id)
+    head = result.node_boxes[node.id]
+    actor = node.shape == "actor"
+    text = _shape_value(node, source_badges=badge)
+    figure = "participant=umlActor;" if actor else ""
+    lifeline = _cell(
+        node_id,
+        "" if actor else text,
+        f"shape=umlLifeline;perimeter=lifelinePerimeter;{figure}"
+        f"size={_number(ACTOR_FIGURE_H if actor else head.h)};whiteSpace=wrap;html=1;"
+        "container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;"
+        f"portConstraint=eastwest;fillColor=#FFFFFF;strokeColor={node.color};"
+        "fontColor=#1F2937;",
+        parent_id,
+        vertex=True,
+    )
+    _geometry(lifeline, _relative_box(cell_box, parent))
+    root.append(lifeline)
+    if actor:
+        # The lifeline starts at the figure's feet, so the name covers its top.
+        name = _cell(
+            _cell_id("label", node.id),
+            text,
+            f"{_text_style('#1F2937')}fillColor=#FFFFFF;",
+            node_id,
+            vertex=True,
+        )
+        top = float(ACTOR_FIGURE_H)
+        _geometry(name, Box((cell_box.w - head.w) / 2, top, head.w, head.h - top))
+        root.append(name)
+    bars = (bar for bar_node, bar in result.sequence.bars if bar_node == node.id)
+    for index, bar in enumerate(bars):
+        cell = _cell(
+            f"{_cell_id('activation', node.id)}-{index}",
+            "",
+            "html=1;points=[];perimeter=orthogonalPerimeter;outlineConnect=0;"
+            "targetShapes=umlLifeline;portConstraint=eastwest;"
+            f"fillColor=#FFFFFF;strokeColor={node.color};",
+            node_id,
+            vertex=True,
+        )
+        _geometry(cell, _relative_box(bar, cell_box))
+        root.append(cell)
+
+
+def _append_frame(root: ElementTree.Element, frame: Frame, number: int) -> None:
+    """Add a block as draw.io's own frame, holding its conditions and dividers."""
+    frame_id = _cell_id("block", str(number))
+    cell = _cell(
+        frame_id,
+        f"<b>{frame.kind}</b>",
+        "shape=umlFrame;whiteSpace=wrap;html=1;pointerEvents=0;"
+        f"width={FRAME_TAB_W:g};height={FRAME_TAB_H:g};fillColor={TABLE_HEADER_COLOR};"
+        f"strokeColor={FRAME_COLOR};fontColor=#1F2937;fontSize={EDGE_LABEL_FONT_SIZE:g};",
+        _DEFAULT_PARENT_ID,
+        vertex=True,
+    )
+    _geometry(cell, frame.box)
+    root.append(cell)
+    for index, section in enumerate(frame.sections):
+        if section.divider is not None:
+            divider = _cell(
+                f"{frame_id}-divider-{index}",
+                "",
+                f"line;strokeWidth=1;dashed=1;html=1;strokeColor={FRAME_COLOR};",
+                frame_id,
+                vertex=True,
+            )
+            _geometry(
+                divider, Box(0, section.divider - frame.box.y - 4, frame.box.w, 8)
+            )
+            root.append(divider)
+        condition = _cell(
+            f"{frame_id}-condition-{index}",
+            "<br>".join(_html_text(line) for line in section.lines),
+            "text;html=1;align=left;verticalAlign=middle;spacing=0;"
+            f"fontSize={EDGE_LABEL_FONT_SIZE:g};fontColor=#374151;",
+            frame_id,
+            vertex=True,
+        )
+        _geometry(condition, _relative_box(section.text, frame.box))
+        root.append(condition)
+
+
 def _append_node(
     root: ElementTree.Element,
     node: Node,
     result: RenderResult,
+    cells: dict[str, Box],
     *,
     source_badges: bool,
 ) -> None:
@@ -290,6 +402,17 @@ def _append_node(
     parent_id = (
         _cell_id("zone", node.zone) if node.zone is not None else _DEFAULT_PARENT_ID
     )
+    if result.sequence is not None:
+        _append_participant(
+            root,
+            node,
+            result,
+            cells[node.id],
+            parent_id,
+            parent_box,
+            source_badges,
+        )
+        return
     if node.shape in TABLE_SHAPES:
         _append_table(root, node, node_box, parent_id, parent_box, source_badges)
         return
@@ -398,6 +521,22 @@ def _ending_style(edge: Edge) -> str:
     return style
 
 
+def _message_style(cells: dict[str, Box], routed: RoutedEdge) -> str:
+    """Pin both ends of a message to its height on the two lifelines."""
+    parts = []
+    start, end = _line_ends(routed)
+    for prefix, node_id, (x, y) in (
+        ("exit", routed.edge.src, start),
+        ("entry", routed.edge.dst, end),
+    ):
+        box = cells[node_id]
+        parts.append(
+            f"{prefix}X={(x - box.x) / box.w:.6g};{prefix}Y={(y - box.y) / box.h:.6g};"
+            f"{prefix}Perimeter=0;"
+        )
+    return "".join(parts)
+
+
 def _attachment_style(result: RenderResult, routed: RoutedEdge) -> str:
     """Pin both line ends to the computed points instead of the cell centers."""
     parts = []
@@ -474,6 +613,7 @@ def _append_edge(
     root: ElementTree.Element,
     edge_index: int,
     result: RenderResult,
+    cells: dict[str, Box],
     *,
     source_badges: bool,
 ) -> None:
@@ -483,10 +623,14 @@ def _append_edge(
     edge_id = f"{_cell_id('edge', semantic_id)}-{edge_index}"
     color = EDGE_COLORS.get(edge.type, EDGE_COLORS["default"])
     dash = "dashed=1;" if edge.type in DASHED_LINES else ""
+    if result.sequence is not None:
+        line, attachment = "none", _message_style(cells, routed)
+    else:
+        line, attachment = "orthogonalEdgeStyle", _attachment_style(result, routed)
     edge_cell = _cell(
         edge_id,
         "",
-        f"edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;{_ending_style(edge)}strokeColor={color};{dash}{_attachment_style(result, routed)}",
+        f"edgeStyle={line};rounded=0;html=1;{_ending_style(edge)}strokeColor={color};{dash}{attachment}",
         _DEFAULT_PARENT_ID,
         edge=True,
         source=_cell_id("node", edge.src),
@@ -511,7 +655,7 @@ def _append_edge(
         _append_edge_text(
             root,
             f"{_cell_id('edge-label', semantic_id)}-{edge_index}",
-            _html_text(edge.label),
+            "<br>".join(map(_html_text, routed.label_lines or (edge.label,))),
             edge_id,
             path,
             edge_label_box(routed),
@@ -533,7 +677,8 @@ def _append_edge(
         text = edge_text_box(routed)
         assert text is not None
         badge = source_badge_text(edge.sources)
-        top = text.y + (SOURCE_BADGE_LINE_H if edge.label else 0)
+        wrapped = EDGE_LABEL_LINE_H * max(len(routed.label_lines) - 1, 0)
+        top = text.y + wrapped + (SOURCE_BADGE_LINE_H if edge.label else 0)
         badge_w = text_width(badge, SOURCE_BADGE_FONT_SIZE)
         _append_edge_text(
             root,
@@ -607,10 +752,15 @@ def emit_drawio(
         _geometry(zone_cell, _relative_box(result.zone_boxes[zone.id], parent_box))
         root.append(zone_cell)
 
+    for number, frame in enumerate(
+        result.sequence.frames if result.sequence else (), 1
+    ):
+        _append_frame(root, frame, number)
+    cells = _cell_boxes(spec, result)
     for node in spec.nodes:
-        _append_node(root, node, result, source_badges=source_badges)
+        _append_node(root, node, result, cells, source_badges=source_badges)
     for edge_index in range(len(result.routed_edges)):
-        _append_edge(root, edge_index, result, source_badges=source_badges)
+        _append_edge(root, edge_index, result, cells, source_badges=source_badges)
 
     ElementTree.indent(mxfile, space="  ")
     xml = ElementTree.tostring(mxfile, encoding="unicode", short_empty_elements=True)

@@ -28,6 +28,7 @@ MIN_PORT_GAP = 10.0
 MIN_INTERIOR_ROUTE_SEGMENT = 16.0
 LABEL_ROUTE_CLEARANCE = 4.0
 LABEL_ROUTE_GAP = 6.0
+EDGE_LABEL_LINE_H = 13.0
 COUNT_NODE_GAP = 4.0
 COUNT_ROUTE_GAP = 9.0
 # A count this far from other lines cannot be read as theirs.
@@ -43,6 +44,9 @@ class RoutedEdge:
     label_pos: tuple[float, float]
     # Text origins of the counts written at `from` and `to`.
     count_pos: tuple[Point, Point] = ((0.0, 0.0), (0.0, 0.0))
+    # A label broken into lines; empty when it is drawn as one.
+    label_lines: tuple[str, ...] = ()
+    label_centred: bool = False
 
     @property
     def path_d(self) -> str:
@@ -159,7 +163,15 @@ def straighten_route(
 
 def edge_label_box(routed: RoutedEdge) -> Box:
     """Return the text mask occupied by an emitted edge label."""
-    return _text_box(routed.edge.label, routed.label_pos)
+    x, baseline = routed.label_pos
+    size = text_lines_size(routed.label_lines or (routed.edge.label,))
+    return Box(x, baseline - EDGE_LABEL_FONT_SIZE, *size)
+
+
+def text_lines_size(lines: Sequence[str]) -> tuple[float, float]:
+    """Return the size of lines of text beside a connection."""
+    width = max(text_width(line, EDGE_LABEL_FONT_SIZE) for line in lines)
+    return width, EDGE_LABEL_FONT_SIZE + (len(lines) - 1) * EDGE_LABEL_LINE_H
 
 
 def segment_box(start: tuple[float, float], end: tuple[float, float]) -> Box:
@@ -172,21 +184,21 @@ def segment_box(start: tuple[float, float], end: tuple[float, float]) -> Box:
     )
 
 
-def edge_text_size(edge: Edge) -> tuple[float, float] | None:
+def edge_text_size(edge: Edge, lines: Sequence[str] = ()) -> tuple[float, float] | None:
     """Return the size of an edge's label and the source badge below it."""
     if not edge.label and not edge.sources:
         return None
-    label_w = text_width(edge.label, EDGE_LABEL_FONT_SIZE)
+    label_w, label_h = text_lines_size(lines or (edge.label,))
     if not edge.sources:
-        return label_w, EDGE_LABEL_FONT_SIZE
+        return label_w, label_h
     badge_w = text_width(source_badge_text(edge.sources), SOURCE_BADGE_FONT_SIZE)
-    height = EDGE_LABEL_FONT_SIZE + (SOURCE_BADGE_LINE_H if edge.label else 0)
+    height = label_h + (SOURCE_BADGE_LINE_H if edge.label else 0)
     return max(label_w, badge_w), height
 
 
 def edge_text_box(routed: RoutedEdge) -> Box | None:
     """Return the area an edge's label and source badge occupy."""
-    size = edge_text_size(routed.edge)
+    size = edge_text_size(routed.edge, routed.label_lines)
     if size is None:
         return None
     x, baseline = routed.label_pos

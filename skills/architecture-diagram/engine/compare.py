@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import asdict
+from difflib import SequenceMatcher
 
-from .model import Spec
+from .model import SEQUENCE, Block, Spec, Step
 from .spec import SpecError, _spec_error
 
 _NODE_SEMANTIC_FIELDS = (
@@ -22,7 +24,7 @@ _NODE_SEMANTIC_FIELDS = (
     "storage",
 )
 _NODE_SCOPE_FIELDS = ("zone",)
-_EDGE_SEMANTIC_FIELDS = ("label", "type", "from_count", "to_count")
+_EDGE_SEMANTIC_FIELDS = ("label", "type", "from_count", "to_count", "block")
 _EDGE_ROUTE_FIELDS = ("from", "to")
 
 
@@ -65,9 +67,22 @@ def _canonical_nodes(spec: Spec) -> dict[str, dict[str, object]]:
     return nodes
 
 
+def _block_paths(steps: tuple[Step, ...], outer: str = "") -> Iterator[str]:
+    """Name the blocks around each message of a sequence, outermost first."""
+    for step in steps:
+        if not isinstance(step, Block):
+            yield outer
+            continue
+        for section in step.sections:
+            name = f"{step.kind} [{section.label}]" if section.label else step.kind
+            yield from _block_paths(
+                section.steps, f"{outer} > {name}" if outer else name
+            )
+
+
 def _canonical_edges(spec: Spec) -> dict[str, dict[str, object]]:
     edges: dict[str, dict[str, object]] = {}
-    for edge in spec.edges:
+    for edge, block in zip(spec.edges, _block_paths(spec.steps), strict=True):
         if not isinstance(edge.id, str) or not edge.id:
             raise _comparison_error(
                 "compare/missing-edge-id",
@@ -91,6 +106,7 @@ def _canonical_edges(spec: Spec) -> dict[str, dict[str, object]]:
             "type": edge.type,
             "from_count": edge.src_count,
             "to_count": edge.dst_count,
+            "block": block,
         }
     return edges
 
@@ -156,8 +172,48 @@ def _compare_entities(
     return changes
 
 
+def _report_reordered(
+    changes: list[dict[str, object]], base_ids: list[str], head_ids: list[str]
+) -> None:
+    """Mark messages that run earlier or later among those both specs have."""
+    base_order = [edge_id for edge_id in base_ids if edge_id in head_ids]
+    head_order = [edge_id for edge_id in head_ids if edge_id in base_ids]
+    matcher = SequenceMatcher(None, base_order, head_order, autojunk=False)
+    in_place = {
+        edge_id
+        for match in matcher.get_matching_blocks()
+        for edge_id in base_order[match.a : match.a + match.size]
+    }
+
+    def before(order: list[str], edge_id: str) -> str | None:
+        index = order.index(edge_id)
+        return order[index - 1] if index else None
+
+    for change in changes:
+        edge_id, status = change["id"], change["status"]
+        fields = change["changed_fields"]
+        assert isinstance(edge_id, str)
+        assert isinstance(status, list) and isinstance(fields, list)
+        if edge_id not in base_order or edge_id in in_place:
+            continue
+        change["status"] = [s for s in status if s != "unchanged"] + ["reordered"]
+        fields.append(
+            {
+                "path": "/after",
+                "base": before(base_order, edge_id),
+                "head": before(head_order, edge_id),
+            }
+        )
+
+
 def compare_specs(base: Spec, head: Spec) -> dict[str, list[dict[str, object]]]:
     """Compare canonical authored IR only; no generated geometry participates."""
+    base_edges, head_edges = _canonical_edges(base), _canonical_edges(head)
+    edges = _compare_entities(
+        base_edges, head_edges, _EDGE_SEMANTIC_FIELDS, _EDGE_ROUTE_FIELDS, "rerouted"
+    )
+    if base.type == head.type == SEQUENCE:
+        _report_reordered(edges, list(base_edges), list(head_edges))
     return {
         "nodes": _compare_entities(
             _canonical_nodes(base),
@@ -166,11 +222,5 @@ def compare_specs(base: Spec, head: Spec) -> dict[str, list[dict[str, object]]]:
             _NODE_SCOPE_FIELDS,
             "moved",
         ),
-        "edges": _compare_entities(
-            _canonical_edges(base),
-            _canonical_edges(head),
-            _EDGE_SEMANTIC_FIELDS,
-            _EDGE_ROUTE_FIELDS,
-            "rerouted",
-        ),
+        "edges": edges,
     }

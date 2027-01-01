@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from math import isfinite
 from typing import Any
 
@@ -12,14 +13,21 @@ from .connectors import COUNT_GLYPHS
 from .diagnostics import Diagnostic, SEVERITY_ERROR
 from .model import (
     ARCHITECTURE,
+    DIAGRAM_LINES,
     DIAGRAM_SHAPES,
     MARKER_SHAPES,
-    RELATION_LINES,
+    RELATION_TYPES,
+    SEQUENCE,
+    SINGLE_BLOCKS,
+    SPLIT_BLOCKS,
+    Block,
     Edge,
     Field,
     Node,
+    Section,
     SourceReference,
     Spec,
+    Step,
     Zone,
 )
 
@@ -446,14 +454,15 @@ def _parse_members(raw: dict[str, Any], field_name: str) -> tuple[str, ...]:
 
 
 def _parse_line_type(raw: dict[str, Any], diagram_type: str) -> str:
-    allowed = RELATION_LINES.get(diagram_type, ())
+    allowed = DIAGRAM_LINES.get(diagram_type, ())
     line_type = _text_or(raw, "type", allowed[0] if allowed else "default")
     if allowed:
         valid = line_type in allowed
         fix = f"set the edge's `type` to one of: {', '.join(allowed)}"
     else:
-        valid = not any(line_type in lines for lines in RELATION_LINES.values())
-        fix = "set the top-level `type: class` to draw class relations"
+        owners = [name for name, lines in DIAGRAM_LINES.items() if line_type in lines]
+        valid = not owners
+        fix = f"set the top-level `type` to {' or '.join(owners)} to draw this line"
     if not valid:
         raise _spec_error(
             "spec/invalid-edge-type",
@@ -472,7 +481,7 @@ def _parse_count(raw: dict[str, Any], field_name: str, diagram_type: str) -> str
     if not count:
         return ""
     subject = {"from": raw["from"], "to": raw["to"], "field": field_name}
-    if diagram_type not in RELATION_LINES:
+    if diagram_type not in RELATION_TYPES:
         raise _spec_error(
             "spec/undrawn-field",
             f"edge {raw['from']!r}->{raw['to']!r} sets {field_name!r}, "
@@ -501,6 +510,144 @@ def _parse_count(raw: dict[str, Any], field_name: str, diagram_type: str) -> str
             supported_fixes=(f"set `{field_name}` to {expected}",),
         )
     return count
+
+
+_MAX_BLOCK_DEPTH = 6
+
+
+def _block_error(message: str, entry: object, *fixes: str) -> SpecError:
+    return _spec_error(
+        "spec/invalid-block",
+        message,
+        evidence={"entry": entry},
+        supported_fixes=fixes,
+    )
+
+
+@dataclass
+class _StepParser:
+    """Read `edges`: a flat list of connections, or messages with nested blocks."""
+
+    diagram_type: str
+    node_ids: set[str]
+    source_ids: set[str]
+    edges: list[Edge] = field(default_factory=list)
+
+    def parse(self, entries: object, depth: int = 0) -> tuple[Step, ...]:
+        if depth > _MAX_BLOCK_DEPTH:
+            raise _block_error(
+                f"blocks are nested more than {_MAX_BLOCK_DEPTH} deep",
+                None,
+                "split the diagram, or flatten the innermost block",
+            )
+        if not isinstance(entries, list) or not all(
+            isinstance(entry, dict) for entry in entries
+        ):
+            raise _spec_error(
+                "spec/invalid-edge",
+                "`edges` must be a YAML list of mappings",
+                evidence={"edges": entries},
+                supported_fixes=("write each entry as `{from: a, to: b}`",),
+            )
+        steps: list[Step] = []
+        for entry in entries:
+            if "block" in entry:
+                steps.append(self._parse_block(entry, depth))
+            else:
+                steps.append(len(self.edges))
+                self.edges.append(self._parse_edge(entry))
+        return tuple(steps)
+
+    def _parse_edge(self, raw: dict[str, Any]) -> Edge:
+        if raw.get("from") not in self.node_ids or raw.get("to") not in self.node_ids:
+            raise _spec_error(
+                "spec/unknown-edge-node",
+                f"edge references unknown node: {raw}",
+                evidence={"edge": raw, "known_nodes": sorted(self.node_ids)},
+                supported_fixes=(
+                    "point `from` and `to` at existing node ids",
+                    "declare the missing node under `nodes`",
+                ),
+            )
+        return Edge(
+            src=raw["from"],
+            dst=raw["to"],
+            id=raw.get("id"),
+            label=_text_or(raw, "label", ""),
+            type=_parse_line_type(raw, self.diagram_type),
+            src_count=_parse_count(raw, "from_count", self.diagram_type),
+            dst_count=_parse_count(raw, "to_count", self.diagram_type),
+            sources=_parse_source_attachments(
+                raw,
+                {"edge": raw.get("id", {"from": raw["from"], "to": raw["to"]})},
+                self.source_ids,
+            ),
+        )
+
+    def _parse_block(self, raw: dict[str, Any], depth: int) -> Block:
+        kind = raw["block"]
+        if self.diagram_type != SEQUENCE:
+            raise _block_error(
+                f"type {self.diagram_type!r} does not draw a {kind!r} block",
+                raw,
+                "set the top-level `type: sequence`",
+            )
+        if kind in SINGLE_BLOCKS:
+            self._require_keys(raw, ("block", "label", "edges"), kind)
+            return Block(kind, (self._parse_section(raw, kind, depth),))
+        if kind not in SPLIT_BLOCKS:
+            raise _block_error(
+                f"unknown block {kind!r}",
+                raw,
+                f"set `block` to one of: {', '.join(SPLIT_BLOCKS + SINGLE_BLOCKS)}",
+            )
+        self._require_keys(raw, ("block", "sections"), kind)
+        sections = raw.get("sections")
+        if (
+            not isinstance(sections, list)
+            or len(sections) < 2
+            or not all(isinstance(section, dict) for section in sections)
+        ):
+            raise _block_error(
+                f"block {kind!r} needs `sections`, a list of two or more",
+                raw,
+                "give each section a `label` and its own `edges`",
+                "use `block: opt` for a single condition",
+            )
+        for section in sections:
+            self._require_keys(section, ("label", "edges"), f"{kind} section")
+        return Block(
+            kind,
+            tuple(self._parse_section(section, kind, depth) for section in sections),
+        )
+
+    def _parse_section(self, raw: dict[str, Any], kind: str, depth: int) -> Section:
+        label = raw.get("label")
+        if label is not None and not isinstance(label, str):
+            raise _block_error(
+                f"block {kind!r} has a label that is not text: {label!r}",
+                label,
+                "write `label` as quoted text",
+            )
+        if not raw.get("edges"):
+            raise _block_error(
+                f"block {kind!r} has a section without messages",
+                raw,
+                "list its messages under `edges`",
+                "drop the section; use `block: opt` when one of two branches is empty",
+            )
+        return Section((label or "").strip(), self.parse(raw["edges"], depth + 1))
+
+    def _require_keys(
+        self, raw: dict[str, Any], known: tuple[str, ...], name: object
+    ) -> None:
+        unknown = sorted(str(key) for key in raw if key not in known)
+        if unknown:
+            raise _block_error(
+                f"block {name!r} cannot hold {', '.join(unknown)}",
+                raw,
+                f"use only {', '.join(known)}",
+            )
 
 
 def load_spec(text: str) -> Spec:
@@ -551,6 +698,15 @@ def load_spec(text: str) -> Spec:
             f"not to type {diagram_type!r}",
             evidence={"profile": profile, "type": diagram_type},
             supported_fixes=("drop `profile`", "set `type: architecture`"),
+        )
+
+    if diagram_type == SEQUENCE and data.get("direction") is not None:
+        raise _spec_error(
+            "spec/undrawn-field",
+            "a sequence diagram has a fixed direction: participants side by side, "
+            "time down the page",
+            evidence={"field": "direction", "value": data["direction"]},
+            supported_fixes=("drop `direction`",),
         )
 
     sources = _parse_sources(data)
@@ -685,34 +841,8 @@ def load_spec(text: str) -> Spec:
                 ),
             )
 
-    edges = []
-    for raw in data.get("edges", []) or []:
-        if raw.get("from") not in node_ids or raw.get("to") not in node_ids:
-            raise _spec_error(
-                "spec/unknown-edge-node",
-                f"edge references unknown node: {raw}",
-                evidence={"edge": raw, "known_nodes": sorted(node_ids)},
-                supported_fixes=(
-                    "point `from` and `to` at existing node ids",
-                    "declare the missing node under `nodes`",
-                ),
-            )
-        edges.append(
-            Edge(
-                src=raw["from"],
-                dst=raw["to"],
-                id=raw.get("id"),
-                label=_text_or(raw, "label", ""),
-                type=_parse_line_type(raw, diagram_type),
-                src_count=_parse_count(raw, "from_count", diagram_type),
-                dst_count=_parse_count(raw, "to_count", diagram_type),
-                sources=_parse_source_attachments(
-                    raw,
-                    {"edge": raw.get("id", {"from": raw["from"], "to": raw["to"]})},
-                    source_ids,
-                ),
-            )
-        )
+    parser = _StepParser(diagram_type, node_ids, source_ids)
+    steps = parser.parse(data.get("edges") or [])
 
     return Spec(
         title=_text_or(data, "title", ""),
@@ -723,7 +853,8 @@ def load_spec(text: str) -> Spec:
         provider=provider,
         nodes=nodes,
         zones=zones,
-        edges=edges,
+        edges=parser.edges,
         profile=profile,
         sources=sources,
+        steps=steps,
     )
