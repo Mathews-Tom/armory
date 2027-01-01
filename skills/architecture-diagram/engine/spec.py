@@ -75,6 +75,9 @@ def _spec_error(
     )
 
 
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
 class _SpecLoader(yaml.SafeLoader):
     """Read names and labels as written, so `label: yes` stays the text "yes"."""
 
@@ -99,6 +102,15 @@ class _SpecLoader(yaml.SafeLoader):
     _TYPED_TAGS = frozenset(
         f"tag:yaml.org,2002:{kind}" for kind in ("bool", "int", "float", "timestamp")
     )
+
+    def construct_scalar(self, node: yaml.ScalarNode | yaml.MappingNode) -> str:
+        value = str(super().construct_scalar(node))
+        if _NOT_XML.search(value):
+            raise yaml.constructor.ConstructorError(
+                problem="text holds a control character, which SVG cannot store",
+                problem_mark=node.start_mark,
+            )
+        return value
 
     def construct_mapping(
         self, node: yaml.MappingNode, deep: bool = False
@@ -551,7 +563,10 @@ class _StepParser:
             )
         steps: list[Step] = []
         for entry in entries:
-            if "block" in entry:
+            # Other types ignore unknown keys, so `block` beside `from` is one there.
+            if "block" in entry and (
+                self.diagram_type == SEQUENCE or "from" not in entry
+            ):
                 steps.append(self._parse_block(entry, depth))
             else:
                 steps.append(len(self.edges))
@@ -559,7 +574,8 @@ class _StepParser:
         return tuple(steps)
 
     def _parse_edge(self, raw: dict[str, Any]) -> Edge:
-        if raw.get("from") not in self.node_ids or raw.get("to") not in self.node_ids:
+        ends = raw.get("from"), raw.get("to")
+        if not all(isinstance(end, str) and end in self.node_ids for end in ends):
             raise _spec_error(
                 "spec/unknown-edge-node",
                 f"edge references unknown node: {raw}",
@@ -650,11 +666,30 @@ class _StepParser:
             )
 
 
+def _is_id(value: object) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def _entries(data: dict[str, Any], name: str) -> list[dict[str, Any]]:
+    """Return a top-level list of mappings; a blank one counts as empty."""
+    entries = data.get(name) or []
+    if not isinstance(entries, list) or not all(
+        isinstance(entry, dict) for entry in entries
+    ):
+        raise _spec_error(
+            "spec/invalid-entries",
+            f"`{name}` must be a YAML list of mappings",
+            evidence={name: entries},
+            supported_fixes=(f"write each entry of `{name}` as `{{id: name}}`",),
+        )
+    return entries
+
+
 def load_spec(text: str) -> Spec:
     """Parse and validate one authored YAML specification."""
     try:
         data = yaml.load(text, Loader=_SpecLoader) or {}
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, RecursionError) as exc:
         raise _spec_error(
             "spec/invalid-yaml",
             f"spec is not valid YAML: {exc}",
@@ -663,14 +698,14 @@ def load_spec(text: str) -> Spec:
                 "fix the indentation or punctuation at the reported line",
             ),
         ) from exc
-    if "nodes" not in data or not data["nodes"]:
+    if not isinstance(data, dict) or not data.get("nodes"):
         raise _spec_error(
             "spec/no-nodes",
             "spec has no nodes",
             supported_fixes=("add at least one entry under `nodes`",),
         )
 
-    provider = data.get("provider", "generic")
+    provider: Any = data.get("provider", "generic")
     profile = data.get("profile")
     if profile not in (None, "deployment-ownership"):
         raise _spec_error(
@@ -712,10 +747,10 @@ def load_spec(text: str) -> Spec:
     sources = _parse_sources(data)
     source_ids = {source.id for source in sources}
 
-    node_ids = set()
+    node_ids: set[str] = set()
     nodes = []
-    for raw in data["nodes"]:
-        if "id" not in raw:
+    for raw in _entries(data, "nodes"):
+        if not _is_id(raw.get("id")):
             raise _spec_error(
                 "spec/node-missing-id",
                 f"node missing id: {raw}",
@@ -769,10 +804,10 @@ def load_spec(text: str) -> Spec:
             )
         )
 
-    zone_ids = set()
+    zone_ids: set[str] = set()
     zones = []
-    for raw in data.get("zones", []) or []:
-        if "id" not in raw:
+    for raw in _entries(data, "zones"):
+        if not _is_id(raw.get("id")):
             raise _spec_error(
                 "spec/zone-missing-id",
                 f"zone missing id: {raw}",
@@ -805,7 +840,7 @@ def load_spec(text: str) -> Spec:
             )
         )
     for node in nodes:
-        if node.zone is not None and node.zone not in zone_ids:
+        if node.zone is not None and str(node.zone) not in zone_ids:
             raise _spec_error(
                 "spec/unknown-zone",
                 f"node {node.id!r} references unknown zone {node.zone!r}",
@@ -818,7 +853,7 @@ def load_spec(text: str) -> Spec:
                 ),
             )
     for zone in zones:
-        if zone.parent is not None and zone.parent not in zone_ids:
+        if zone.parent is not None and str(zone.parent) not in zone_ids:
             raise _spec_error(
                 "spec/unknown-zone-parent",
                 f"zone {zone.id!r} references unknown parent {zone.parent!r}",
@@ -847,8 +882,8 @@ def load_spec(text: str) -> Spec:
     return Spec(
         title=_text_or(data, "title", ""),
         type=diagram_type,
-        direction=data.get(
-            "direction", "TB" if diagram_type in ("flowchart", "class") else "LR"
+        direction=_text_or(
+            data, "direction", "TB" if diagram_type in ("flowchart", "class") else "LR"
         ).upper(),
         provider=provider,
         nodes=nodes,

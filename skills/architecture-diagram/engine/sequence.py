@@ -96,12 +96,18 @@ def _either(outcomes: Iterable[_OpenCalls]) -> _OpenCalls:
     return merged
 
 
+def _open_indices(waiting: _OpenCalls) -> set[int]:
+    return {index for calls in waiting.values() for level in calls for index in level}
+
+
 def match_replies(spec: Spec) -> tuple[list[Activation], list[int]]:
     """Pair each reply with the latest call it can answer.
 
-    Returns the time spent on every answered call, and the replies without one.
-    Sections of an `alt` each continue from the calls open before the block.
+    Returns the time another participant spent on each call, and the stray replies.
+    Sections of an `alt` each continue from the calls open before the block. A call
+    that a loop leaves open was made several times, so it takes several replies.
     """
+    repeated: set[int] = set()
     last_reply: dict[int, int] = {}
     unanswerable: list[int] = []
 
@@ -113,10 +119,13 @@ def match_replies(spec: Spec) -> tuple[list[Activation], list[int]]:
                         waiting = follow(section.steps, waiting)
                 else:
                     taken = [follow(part.steps, waiting) for part in step.sections]
+                    if step.kind == "loop":
+                        left_open = _open_indices(taken[0])
+                        repeated.update(left_open - _open_indices(waiting))
                     waiting = _either([waiting, *taken])
                 continue
             edge = spec.edges[step]
-            if edge.type == "call" and edge.src != edge.dst:
+            if edge.type == "call":
                 pair = (edge.src, edge.dst)
                 calls = (*waiting.get(pair, ()), frozenset((step,)))
                 waiting = {**waiting, pair: calls}
@@ -127,13 +136,16 @@ def match_replies(spec: Spec) -> tuple[list[Activation], list[int]]:
                     unanswerable.append(step)
                     continue
                 last_reply.update(dict.fromkeys(calls[-1], step))
-                waiting = {**waiting, pair: calls[:-1]}
+                if not calls[-1] & repeated:
+                    waiting = {**waiting, pair: calls[:-1]}
         return waiting
 
     follow(spec.steps, {})
     activations: list[Activation] = []
     for call, reply in sorted(last_reply.items()):
         node = spec.edges[call].dst
+        if node == spec.edges[call].src:
+            continue
         taken = {a.level for a in activations if a.node == node and a.last >= call}
         level = next(level for level in range(len(taken) + 1) if level not in taken)
         activations.append(Activation(node, call, reply, level))

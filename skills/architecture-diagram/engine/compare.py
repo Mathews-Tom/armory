@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import asdict
-from difflib import SequenceMatcher
 
 from .model import SEQUENCE, Block, Spec, Step
 from .spec import SpecError, _spec_error
@@ -69,15 +70,20 @@ def _canonical_nodes(spec: Spec) -> dict[str, dict[str, object]]:
 
 def _block_paths(steps: tuple[Step, ...], outer: str = "") -> Iterator[str]:
     """Name the blocks around each message of a sequence, outermost first."""
+    seen: Counter[tuple[str, ...]] = Counter()
     for step in steps:
         if not isinstance(step, Block):
             yield outer
             continue
-        for section in step.sections:
-            name = f"{step.kind} [{section.label}]" if section.label else step.kind
-            yield from _block_paths(
-                section.steps, f"{outer} > {name}" if outer else name
-            )
+        names = tuple(
+            f"{step.kind} [{section.label or f'section {number}'}]"
+            for number, section in enumerate(step.sections, start=1)
+        )
+        seen[names] += 1
+        again = f" #{seen[names]}" if seen[names] > 1 else ""
+        for name, section in zip(names, step.sections, strict=True):
+            path = f"{outer} > {name}{again}" if outer else name + again
+            yield from _block_paths(section.steps, path)
 
 
 def _canonical_edges(spec: Spec) -> dict[str, dict[str, object]]:
@@ -172,38 +178,43 @@ def _compare_entities(
     return changes
 
 
+def _longest_rising(values: list[int]) -> set[int]:
+    """Return the values of a longest increasing subsequence."""
+    tails: list[int] = []
+    before: dict[int, int | None] = {}
+    for value in values:
+        place = bisect_left(tails, value)
+        before[value] = tails[place - 1] if place else None
+        tails[place : place + 1] = [value]
+    kept: set[int] = set()
+    last = tails[-1] if tails else None
+    while last is not None:
+        kept.add(last)
+        last = before[last]
+    return kept
+
+
 def _report_reordered(
     changes: list[dict[str, object]], base_ids: list[str], head_ids: list[str]
 ) -> None:
-    """Mark messages that run earlier or later among those both specs have."""
-    base_order = [edge_id for edge_id in base_ids if edge_id in head_ids]
-    head_order = [edge_id for edge_id in head_ids if edge_id in base_ids]
-    matcher = SequenceMatcher(None, base_order, head_order, autojunk=False)
-    in_place = {
-        edge_id
-        for match in matcher.get_matching_blocks()
-        for edge_id in base_order[match.a : match.a + match.size]
-    }
-
-    def before(order: list[str], edge_id: str) -> str | None:
-        index = order.index(edge_id)
-        return order[index - 1] if index else None
-
+    """Mark the fewest messages whose move explains the new order."""
+    base_place = {edge_id: place for place, edge_id in enumerate(base_ids)}
+    shared = [edge_id for edge_id in head_ids if edge_id in base_place]
+    in_place = _longest_rising([base_place[edge_id] for edge_id in shared])
+    previous = [
+        dict(zip(ids, [None, *ids], strict=False)) for ids in (base_ids, head_ids)
+    ]
     for change in changes:
         edge_id, status = change["id"], change["status"]
         fields = change["changed_fields"]
         assert isinstance(edge_id, str)
         assert isinstance(status, list) and isinstance(fields, list)
-        if edge_id not in base_order or edge_id in in_place:
+        if edge_id not in shared or base_place[edge_id] in in_place:
             continue
         change["status"] = [s for s in status if s != "unchanged"] + ["reordered"]
-        fields.append(
-            {
-                "path": "/after",
-                "base": before(base_order, edge_id),
-                "head": before(head_order, edge_id),
-            }
-        )
+        base, head = (order[edge_id] for order in previous)
+        if base != head:
+            fields.append({"path": "/after", "base": base, "head": head})
 
 
 def compare_specs(base: Spec, head: Spec) -> dict[str, list[dict[str, object]]]:

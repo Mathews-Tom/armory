@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from html import escape
 
 from .connectors import DASHED_LINES, GLYPHS, edge_glyphs
 from .diagnostics import Diagnostic, SEVERITY_ERROR
@@ -79,7 +80,7 @@ _FORBIDDEN_MARKERS = ("<image", "base64,", "<use ", "<use>")
 
 
 def _escape(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return escape(text, quote=True).replace("&#x27;", "'")
 
 
 def _fitted_node_font_size(text: str, preferred_size: float, box: Box) -> float | None:

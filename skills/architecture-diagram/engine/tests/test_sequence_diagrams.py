@@ -209,6 +209,32 @@ class TestActivation:
         assert from_right.points[1][0] - 10 == inner.x2
 
 
+class TestReplies:
+    @pytest.mark.parametrize(
+        "edges",
+        [
+            pytest.param(
+                "  - {from: a, to: a, label: work}\n"
+                "  - {from: a, to: a, type: reply, label: done}\n",
+                id="own-work",
+            ),
+            pytest.param(
+                "  - {block: loop, label: two jobs, edges: [{from: a, to: b}]}\n"
+                + 2 * "  - {from: b, to: a, type: reply}\n",
+                id="calls-made-in-a-loop",
+            ),
+            pytest.param(
+                "  - {from: a, to: b}\n"
+                "  - {block: opt, label: x, edges: [{from: b, to: a, type: reply}]}\n"
+                "  - {from: b, to: a, type: reply}\n",
+                id="early-answer",
+            ),
+        ],
+    )
+    def test_valid_replies_are_accepted(self, edges: str) -> None:
+        assert _codes(_sequence(edges)) == []
+
+
 class TestChecks:
     @pytest.mark.parametrize(
         ("edges", "code"),
@@ -276,6 +302,12 @@ class TestChecks:
                 "spec/invalid-block",
             ),
             (_sequence("  - a to b\n"), "spec/invalid-edge"),
+            (_sequence("  - {from: [a], to: b}\n"), "spec/unknown-edge-node"),
+            (_sequence('  - {from: a, to: b, label: "\\a"}\n'), "spec/invalid-yaml"),
+            ("type: sequence\nnodes: [{id: }, {id: b}]\n", "spec/node-missing-id"),
+            ("type: sequence\nnodes: [{id: [a]}]\n", "spec/node-missing-id"),
+            ("type: sequence\nnodes: [id]\n", "spec/invalid-entries"),
+            ("[" * 3000, "spec/invalid-yaml"),
             (
                 _sequence("  - {from: a, to: b, type: event}\n"),
                 "spec/invalid-edge-type",
@@ -313,6 +345,13 @@ class TestOutput:
 
         assert len(ids) == len(set(ids))
         assert sum(name.startswith("message-") for name in ids if name) == 9
+
+    def test_quote_in_an_id_keeps_the_svg_readable(self) -> None:
+        result = _render("type: sequence\ndirection:\nnodes: [{id: 'x\"y'}]\n")
+
+        assert (
+            ElementTree.fromstring(result.svg).find(".//*[@id='node-x\"y']") is not None
+        )
 
     def test_drawio_places_every_part_where_the_svg_has_it(self) -> None:
         spec = load_spec(CHECKOUT)
@@ -391,6 +430,30 @@ class TestCompare:
         assert self._changes(_sequence("".join(rows)), _sequence("".join(moved))) == {
             "m0": (["reordered"], [{"path": "/after", "base": None, "head": "m3"}])
         }
+
+    def test_fewest_possible_messages_are_reported_as_moved(self) -> None:
+        base, head = (
+            _sequence("".join(f"  - {{id: m{i}, from: a, to: b}}\n" for i in order))
+            for order in ("0123", "1320")
+        )
+
+        assert len(self._changes(base, head)) == 2
+
+    def test_message_moved_between_unlabelled_branches_is_changed(self) -> None:
+        def parallel(*branches: str) -> str:
+            sections = "".join(
+                "      - edges:\n"
+                + "".join(f"          - {{id: {m}, from: a, to: b}}\n" for m in branch)
+                for branch in branches
+            )
+            return _sequence(f"  - block: par\n    sections:\n{sections}")
+
+        changes = self._changes(parallel("x", "y", "z"), parallel("xy", "z"))
+
+        assert changes["y"] == (
+            ["changed"],
+            [{"path": "/block", "base": "par [section 2]", "head": "par [section 1]"}],
+        )
 
     def test_added_message_does_not_reorder_the_rest(self) -> None:
         rows = [f"  - {{id: m{i}, from: a, to: b}}\n" for i in range(3)]

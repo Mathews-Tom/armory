@@ -9,7 +9,8 @@
 - draw.io companions use its native lifelines, activation bars and frames.
 - `compare` reports messages that moved up or down or changed block.
 - A connection `type` of `call`, `reply` or `async` is refused in other diagrams instead of drawing a line without an arrow.
-- An entry in `edges` that is not a mapping reports `spec/invalid-edge` instead of ending in a traceback.
+- Malformed entries in `nodes`, `zones` and `edges`, blank or non-text ids, a blank `direction` and control characters in text report a coded error or use the default. They previously ended in a traceback or an unreadable SVG.
+- Fixed: a quote in an id broke the SVG.
 
 ## 3.2.0
 

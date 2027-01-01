@@ -160,7 +160,7 @@ A `block` takes the place of a message and frames the messages inside it:
 
 Blocks can be nested, up to six inside one another. A block needs at least one message in every section, so write a branch where nothing happens as `opt`.
 
-Blocking checks: every `reply` answers an open `call` in the opposite direction, every section of an `alt`, `opt` or `loop` has a condition, and no two sections of an `alt` share one. Each section of an `alt` can answer a call made before the block.
+Blocking checks: every `reply` answers an open `call` in the opposite direction, every section of an `alt`, `opt` or `loop` has a condition, and no two sections of an `alt` share one. Each section of an `alt` can answer a call made before the block, and a call that a `loop` leaves open can be answered more than once.
 
 ### Deployment ownership profile
 
@@ -246,7 +246,7 @@ In a class or sequence diagram, `type` takes the values under Class diagrams or 
 ## Compare two specifications
 
 Run `python3 -m engine compare base.yaml head.yaml` to emit a deterministic JSON receipt. It matches nodes by their authored `id` and edges by their authored `id`; rendering hashes, generated geometry, labels-as-identifiers, and endpoint-pair matching never participate.
-Each node or edge is `added`, `removed`, `unchanged`, or has one or more statuses from disjoint authored field groups: node semantic fields produce `changed`, node `zone` produces `moved`, edge semantic fields (`label`, `type`, `from_count`, `to_count`, `block`) produce `changed`, and edge endpoints (`from`, `to`) produce `rerouted`. In a sequence diagram, `block` names the blocks around a message, as in `alt [paid] > loop [retry]`, and a message that moved up or down is `reordered`, with the message before it under `/after`. `changed_fields` records the exact JSON-pointer paths and before/after authored values.
+Each node or edge is `added`, `removed`, `unchanged`, or has one or more statuses from disjoint authored field groups: node semantic fields produce `changed`, node `zone` produces `moved`, edge semantic fields (`label`, `type`, `from_count`, `to_count`, `block`) produce `changed`, and edge endpoints (`from`, `to`) produce `rerouted`. In a sequence diagram, `block` names the blocks around a message, as in `alt [paid] > loop [retry]`, and a message that moved up or down is `reordered`, with the message before it in each specification under `/after` when the two differ. `changed_fields` records the exact JSON-pointer paths and before/after authored values.
 
 Every receipt includes this limitation: `Authored specification only; no runtime impact, causality, risk, or merge safety is inferred.`
 
